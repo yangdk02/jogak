@@ -24,6 +24,7 @@ import {
   serializeDoudizhu,
   SerializedDoudizhuState,
 } from '../../types/match';
+import { useTurnAlert } from '../../hooks/useTurnAlert';
 import { sound } from '../../utils/sound';
 import { PixelAvatar, PixelIcon } from '../PixelArt';
 import { CardBackStack, PlayingCard } from '../PlayingCard';
@@ -347,7 +348,9 @@ export function DoudizhuGame({
     return () => window.clearTimeout(timer);
   }, [paused, state.phase, state.turnIndex, state.hands, state.highBid, state.pile, state.landlordIndex, players, isSpectator, settings.botSpeed, applyBid, applyPlay, applyPass]);
 
-  const isMyTurn = !paused && state.phase !== 'summary' && myIndex >= 0 && state.turnIndex === myIndex;
+  const isMyRawTurn = state.phase !== 'summary' && myIndex >= 0 && state.turnIndex === myIndex;
+  const isMyTurn = !paused && isMyRawTurn;
+  useTurnAlert(isMyRawTurn, paused);
   const myHand = myIndex >= 0 ? state.hands[myIndex] : [];
   const sortedMyHand = useMemo(
     () => sortHand(myHand, sortMode, false, false),

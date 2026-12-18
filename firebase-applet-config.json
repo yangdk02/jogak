@@ -1,12 +1,12 @@
 {
-  "projectId": "litttl-farm",
-  "appId": "1:601887480245:web:e7a61131cb491ef44521fc",
-  "apiKey": "AIzaSyDA5dygbs-8VTtmqHD14E1lEZ5RLAOQNJI",
-  "authDomain": "litttl-farm.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-jogak-1c6b86e5-56d4-4473-b325-49302b1f7c3a",
-  "storageBucket": "litttl-farm.firebasestorage.app",
-  "messagingSenderId": "601887480245",
+  "projectId": "jogak-93a9e",
+  "appId": "1:716440637435:web:8888237a7c4b78bce3455e",
+  "apiKey": "AIzaSyA2_MJ5NKGGfXKKmugwWcdgdKfDi3cqoiY",
+  "authDomain": "jogak-93a9e.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-jogak-e8cfee60-f8a0-43ae-87d8-fffc8c07ca3b",
+  "storageBucket": "jogak-93a9e.firebasestorage.app",
+  "messagingSenderId": "716440637435",
   "measurementId": "",
-  "oAuthClientId": "601887480245-31ihvdoe4uvo2teo808gi137llk4bgfb.apps.googleusercontent.com",
+  "oAuthClientId": "716440637435-nipij11ghbut8p1baeapds4qmo8koopc.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

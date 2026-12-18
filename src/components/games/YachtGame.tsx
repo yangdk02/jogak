@@ -15,6 +15,7 @@ import {
 } from '../../engines/yacht';
 import { BOT_DELAY_MS, RoomSeat, UserSettings, YachtResultPayload } from '../../types/game';
 import { sanitizeYachtState, SerializedYachtState } from '../../types/match';
+import { useTurnAlert } from '../../hooks/useTurnAlert';
 import { sound } from '../../utils/sound';
 import { MonaEmoji, PixelAvatar, PixelIcon } from '../PixelArt';
 import { PixelDice } from '../PixelDice';
@@ -156,7 +157,9 @@ export function YachtGame({
         ? 'felt-lavender'
         : 'felt-sky';
 
-  const isMyTurn = !paused && state.phase === 'playing' && myIndex >= 0 && state.turnIndex === myIndex;
+  const isMyRawTurn = state.phase === 'playing' && myIndex >= 0 && state.turnIndex === myIndex;
+  const isMyTurn = !paused && isMyRawTurn;
+  useTurnAlert(players.length > 1 && isMyRawTurn, paused);
   const canSelectDice = isMyTurn && state.hasRolled && state.rollsLeft > 0 && !rolling;
   const selectedCount = state.selectedToRoll.filter(Boolean).length;
 

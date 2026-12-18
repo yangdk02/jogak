@@ -13,7 +13,8 @@ export type SoundEffect =
   | 'win'
   | 'lose'
   | 'chat'
-  | 'join';
+  | 'join'
+  | 'myTurn';
 
 class RetroSoundEngine {
   private ctx: AudioContext | null = null;
@@ -140,6 +141,13 @@ class RetroSoundEngine {
       case 'join':
         this.tone(440, 0.06, 'triangle', 0.08, 0);
         this.tone(660, 0.09, 'triangle', 0.08, 0.055);
+        break;
+      case 'myTurn':
+        // Slight offset keeps the cue distinct from the preceding opponent action SFX
+        this.tone(659, 0.11, 'sine', 0.12, 0.14);
+        this.tone(659, 0.07, 'triangle', 0.04, 0.14);
+        this.tone(988, 0.22, 'sine', 0.14, 0.24);
+        this.tone(988, 0.1, 'triangle', 0.045, 0.24);
         break;
     }
   }
