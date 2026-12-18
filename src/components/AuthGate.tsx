@@ -1,7 +1,5 @@
-import { GAME_META, GameType } from '../types/game';
+import { GAME_META, GAME_TYPES } from '../types/game';
 import { GameBanner, MonaEmoji, PixelLogo } from './PixelArt';
-
-const GAMES: GameType[] = ['daifugo', 'doudizhu', 'yacht'];
 
 interface AuthGateProps {
   loading: boolean;
@@ -27,7 +25,7 @@ export function AuthGate({ loading, signingIn, error, onSignIn }: AuthGateProps)
         <div className="px-panel p-6 flex flex-col items-center text-center gap-4">
           <PixelLogo className="w-14 h-14" />
           <h1 className="font-pixel-display text-2xl sm:text-3xl text-[#153452]">
-            JOGAK 시작하기
+            조각 시작하기
           </h1>
 
           <button
@@ -44,7 +42,7 @@ export function AuthGate({ loading, signingIn, error, onSignIn }: AuthGateProps)
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {GAMES.map((game) => {
+          {GAME_TYPES.map((game) => {
             const meta = GAME_META[game];
             return (
               <div key={game} className="px-panel-soft p-3 space-y-2">

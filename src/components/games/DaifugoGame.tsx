@@ -1,3 +1,5 @@
+import { AvatarScene } from '../AvatarScene';
+import { OverflowText } from '../OverflowText';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sortHand } from '../../engines/cards';
 import {
@@ -28,7 +30,7 @@ import {
 } from '../../types/match';
 import { useTurnAlert } from '../../hooks/useTurnAlert';
 import { sound } from '../../utils/sound';
-import { PixelAvatar, PixelIcon } from '../PixelArt';
+import { PixelIcon } from '../PixelArt';
 import { CardBackStack, PlayingCard } from '../PlayingCard';
 
 interface DaifugoGameProps {
@@ -499,9 +501,9 @@ export function DaifugoGame({
                 }`}
               >
                 <div className="flex items-center gap-2">
-                  <PixelAvatar avatar={seat.avatar} className="w-8 h-8" />
+                  <AvatarScene avatar={seat.avatar} style={seat.avatarStyle} mode="portrait" className="w-8 h-8" />
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold truncate">{seat.nickname}</p>
+                    <OverflowText as="p" className="text-xs font-bold">{seat.nickname}</OverflowText>
                     <p className="text-[12px] text-[#4C6E91] tabular-nums">
                       {finishedPos >= 0 ? `${finishedPos + 1}위 완료` : `${count}장`}
                       {cls ? ` · ${cls}` : ''}
@@ -582,7 +584,7 @@ export function DaifugoGame({
             {/* Hand Utility Row */}
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs text-white">
               <div className="flex items-center gap-2">
-                <PixelAvatar avatar={seats[myIndex].avatar} className="w-6 h-6" />
+                <AvatarScene avatar={seats[myIndex].avatar} style={seats[myIndex].avatarStyle} mode="portrait" className="w-6 h-6" />
                 <span className="font-bold">
                   {seats[myIndex].nickname} ({myHand.length}장)
                 </span>
@@ -700,7 +702,7 @@ export function DaifugoGame({
                       >
                         <div className="flex items-center gap-2">
                           <span className="w-5 font-bold tabular-nums">{rankIdx + 1}</span>
-                          <PixelAvatar avatar={seat.avatar} className="w-6 h-6" />
+                          <AvatarScene avatar={seat.avatar} style={seat.avatarStyle} mode="portrait" className="w-6 h-6" />
                           <span>
                             {seat.nickname}
                             {seat.isMe ? ' (나)' : ''}

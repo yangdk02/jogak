@@ -1,6 +1,8 @@
+import type { AvatarStyle } from './avatar';
+
 export type GameType = 'daifugo' | 'doudizhu' | 'yacht';
 
-export type MainTab = 'lobby' | 'daifugo' | 'doudizhu' | 'yacht' | 'ranking';
+export type MainTab = 'lobby' | 'games' | 'ranking';
 
 export type AvatarId = 'cat' | 'dog' | 'rabbit' | 'bear' | 'penguin' | 'fox';
 
@@ -52,6 +54,7 @@ export interface PlayerStats {
 }
 
 export interface UserProfile {
+  avatarStyle?: AvatarStyle;
   id: string;
   nickname: string;
   avatar: AvatarId;
@@ -60,6 +63,7 @@ export interface UserProfile {
 }
 
 export interface OnlineUser {
+  avatarStyle?: AvatarStyle;
   id: string;
   nickname: string;
   avatar: AvatarId;
@@ -68,6 +72,7 @@ export interface OnlineUser {
 }
 
 export interface LeaderboardEntry {
+  avatarStyle?: AvatarStyle;
   id: string;
   nickname: string;
   avatar: AvatarId;
@@ -85,6 +90,7 @@ export interface MatchRecord {
 }
 
 export interface RoomSeat {
+  avatarStyle?: AvatarStyle;
   id: string;
   nickname: string;
   avatar: AvatarId;
@@ -104,6 +110,7 @@ export interface Spectator {
 export type RoomStatus = 'waiting' | 'playing';
 
 export interface GameRoom {
+  botSpeed?: BotSpeed;
   id: string;
   code: string;
   title: string;
@@ -216,9 +223,9 @@ export const GAME_META: Record<
   yacht: {
     name: '요트',
     genre: '주사위 조합',
-    playersLabel: '1~4인',
+    playersLabel: '1~6인',
     minPlayers: 1,
-    maxPlayers: 4,
+    maxPlayers: 6,
     defaultPlayers: 2,
     shortDesc: '주사위 5개를 최대 3번 굴려 12칸 점수판을 완성하는 확률 게임',
     rules: [
@@ -229,3 +236,5 @@ export const GAME_META: Record<
     ],
   },
 };
+
+export const GAME_TYPES = Object.keys(GAME_META) as GameType[];

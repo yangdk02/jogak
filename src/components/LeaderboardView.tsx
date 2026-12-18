@@ -1,5 +1,6 @@
+import { OverflowText } from './OverflowText';
 import { useMemo, useState } from 'react';
-import { GameType, LeaderboardEntry } from '../types/game';
+import { GAME_META, GAME_TYPES, GameType, LeaderboardEntry } from '../types/game';
 import { sound } from '../utils/sound';
 import { MonaEmoji, PixelAvatar, PixelIcon } from './PixelArt';
 
@@ -79,31 +80,18 @@ export function LeaderboardView({ entries, onInspectUser }: LeaderboardViewProps
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1">
-          {(
-            [
-              { id: 'overall', label: '종합' },
-              { id: 'daifugo', label: '대부호' },
-              { id: 'doudizhu', label: '투지주' },
-              { id: 'yacht', label: '요트' },
-            ] as { id: RankTab; label: string }[]
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                sound.play('click');
-                setTab(item.id);
-              }}
-              aria-pressed={tab === item.id}
-              className={`h-8 px-3 text-xs whitespace-nowrap shrink-0 ${
-                tab === item.id ? 'px-btn-primary font-bold' : 'px-btn'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        <select
+          aria-label="리더보드 종목"
+          className="px-input px-select h-8 text-xs"
+          value={tab}
+          onChange={(event) => {
+            sound.play('click');
+            setTab(event.target.value as RankTab);
+          }}
+        >
+          <option value="overall">종합</option>
+          {GAME_TYPES.map((game) => <option key={game} value={game}>{GAME_META[game].name}</option>)}
+        </select>
       </div>
 
       {/* Top 3 Podium */}
@@ -129,10 +117,10 @@ export function LeaderboardView({ entries, onInspectUser }: LeaderboardViewProps
                   <MonaEmoji symbol={rankMedals[idx]} className="text-[24px]" />
                   <span>{rankLabels[idx]}</span>
                 </div>
-                <p className="text-sm font-bold text-[#143352] truncate mt-0.5">
+                <OverflowText as="p" className="text-sm font-bold text-[#143352] mt-0.5">
                   {entry.nickname}
                   {entry.isMe ? ' (나)' : ''}
-                </p>
+                </OverflowText>
                 <p className="text-xs text-[#3C6084] tabular-nums mt-0.5">
                   {primaryMetric(entry)}
                 </p>
@@ -153,7 +141,6 @@ export function LeaderboardView({ entries, onInspectUser }: LeaderboardViewProps
                 <>
                   <th className="py-2.5 px-2 text-right whitespace-nowrap">총 승리</th>
                   <th className="py-2.5 px-2 text-right whitespace-nowrap">승률</th>
-                  <th className="py-2.5 px-2 text-right whitespace-nowrap">요트 최고</th>
                   <th className="py-2.5 pl-2 pr-3 text-right whitespace-nowrap">종합 점수</th>
                 </>
               )}
@@ -209,7 +196,6 @@ export function LeaderboardView({ entries, onInspectUser }: LeaderboardViewProps
                   <>
                     <td className="py-2.5 px-2 text-right">{totalWins(entry)}승</td>
                     <td className="py-2.5 px-2 text-right">{pct(totalWins(entry), totalGames(entry))}</td>
-                    <td className="py-2.5 px-2 text-right">{entry.stats.yacht.bestScore}점</td>
                     <td className="py-2.5 pl-2 pr-3 text-right font-bold text-[#1A4B7C]">
                       {overallScore(entry).toLocaleString()}
                     </td>

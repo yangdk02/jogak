@@ -136,10 +136,37 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isAvatarSeason(season) {
+      return season == null || season in ['spring', 'summer', 'autumn', 'winter'];
+    }
+
+    function isValidAvatarStyle(style) {
+      return style is map && style.size() == 5
+        && style.keys().hasOnly(['background', 'outfit', 'hat', 'prop', 'effect'])
+        && isAvatarSeason(style.background) && isAvatarSeason(style.outfit)
+        && isAvatarSeason(style.hat) && isAvatarSeason(style.prop) && isAvatarSeason(style.effect);
+    }
+
+    function canEquipFrom(owned, style, previous) {
+      return (style.background == null || style.background == previous.get('background', null) || owned.hasAny([style.background + '_background']))
+        && (style.outfit == null || style.outfit == previous.get('outfit', null) || owned.hasAny([style.outfit + '_outfit']))
+        && (style.hat == null || style.hat == previous.get('hat', null) || owned.hasAny([style.hat + '_hat']))
+        && (style.prop == null || style.prop == previous.get('prop', null) || owned.hasAny([style.prop + '_prop']))
+        && (style.effect == null || style.effect == previous.get('effect', null) || owned.hasAny([style.effect + '_effect']));
+    }
+
+    function canEquipAvatarStyle(style, previous) {
+      return isValidAvatarStyle(style) && (
+        canEquipFrom([], style, previous)
+        || canEquipFrom(get(/databases/$(database)/documents/users/$(request.auth.uid)/avatarWallet/current).data.owned, style, previous)
+      );
+    }
+
     function isValidSeat(seat) {
       return seat is map
         && seat.keys().hasAll(['id', 'nickname', 'avatar', 'isBot', 'isHost', 'isReady'])
-        && seat.keys().hasOnly(['id', 'nickname', 'avatar', 'isBot', 'isHost', 'isReady'])
+        && seat.keys().hasOnly(['id', 'nickname', 'avatar', 'isBot', 'isHost', 'isReady', 'avatarStyle'])
+        && (!seat.keys().hasAny(['avatarStyle']) || isValidAvatarStyle(seat.avatarStyle))
         && isValidId(seat.id)
         && seat.nickname is string && seat.nickname.size() >= 1 && seat.nickname.size() <= 20
         && isValidAvatar(seat.avatar)
@@ -205,14 +232,15 @@ service cloud.firestore {
           && isNonNegInt(gs.gameId, 10000)
           && gs.phase is string && gs.phase.size() <= 16 && gs.phase in ['playing', 'summary']
           && gs.round is int && gs.round >= 1 && gs.round <= 12
-          && isNonNegInt(gs.turnIndex, 3)
+          && isNonNegInt(gs.turnIndex, 5)
           && gs.dice is list && gs.dice.size() == 5
           && isValidDie(gs.dice[0]) && isValidDie(gs.dice[1]) && isValidDie(gs.dice[2]) && isValidDie(gs.dice[3]) && isValidDie(gs.dice[4])
           && gs.selectedToRoll is list && gs.selectedToRoll.size() == 5
           && gs.selectedToRoll[0] is bool && gs.selectedToRoll[1] is bool && gs.selectedToRoll[2] is bool && gs.selectedToRoll[3] is bool && gs.selectedToRoll[4] is bool
           && isNonNegInt(gs.rollsLeft, 3)
           && gs.hasRolled is bool
-          && gs.sheets is list && gs.sheets.size() >= 1 && gs.sheets.size() <= 4 && gs.sheets[0] is map
+          && gs.sheets is list && gs.sheets.size() >= 1 && gs.sheets.size() <= 6
+          && gs.turnIndex < gs.sheets.size() && gs.sheets[0] is map
           && (gs.lastPick == null || (gs.lastPick is map && gs.lastPick.keys().size() <= 4)))
       );
     }
@@ -225,8 +253,9 @@ service cloud.firestore {
     function isValidNewMatch(matchId) {
       let data = request.resource.data;
       let user = /databases/$(database)/documents/users/$(request.auth.uid);
-      return data.size() == 16
-        && data.keys().hasOnly(['matchId', 'ownerId', 'roomCode', 'roomTitle', 'game', 'maxPlayers', 'status', 'endReason', 'controllerId', 'revision', 'seats', 'gameState', 'cancelProposal', 'cancelAttempts', 'createdAt', 'updatedAt'])
+      return data.size() == (data.keys().hasAny(['botSpeed']) ? 17 : 16)
+        && data.keys().hasOnly(['matchId', 'ownerId', 'roomCode', 'roomTitle', 'game', 'maxPlayers', 'status', 'endReason', 'controllerId', 'revision', 'seats', 'gameState', 'cancelProposal', 'cancelAttempts', 'createdAt', 'updatedAt', 'botSpeed'])
+        && data.get('botSpeed', 'normal') in ['fast', 'normal', 'slow']
         && data.matchId == matchId && isValidId(data.ownerId) && data.ownerId == request.auth.uid
         && data.status == 'playing' && data.endReason == null
         && data.revision is int && data.revision == 0
@@ -246,6 +275,16 @@ service cloud.firestore {
       return (status == 'finished' && reason == 'completed')
         || (status == 'forfeited' && reason == 'forfeit')
         || (status == 'cancelled' && reason in ['mutual_cancel', 'solo_cancel']);
+    }
+
+    function isNewCancelProposal(before, after) {
+      let user = /databases/$(database)/documents/users/$(request.auth.uid);
+      let account = get(user).data;
+      return after.cancelProposal != null && after.cancelProposal.status == 'pending'
+        && (before.cancelProposal == null || before.cancelProposal.status != 'pending')
+        && after.cancelAttempts == before.cancelAttempts + 1
+        && account.activeMatchId == before.matchId
+        && getAfter(user).data.get('cancelQuota', null) != account.get('cancelQuota', null);
     }
 
     function isValidMatchUpdate(matchId) {
@@ -268,14 +307,19 @@ service cloud.firestore {
               )
               || (
                 changed.hasOnly(['cancelProposal', 'cancelAttempts', 'updatedAt'])
-                && isNonNegInt(after.cancelAttempts, 5) && after.cancelAttempts >= before.cancelAttempts
+                && isNonNegInt(after.cancelAttempts, 1000000)
                 && isValidCancelProposal(after.cancelProposal)
+                && (
+                  isNewCancelProposal(before, after)
+                  || (before.cancelProposal != null && before.cancelProposal.status == 'pending'
+                    && after.cancelAttempts == before.cancelAttempts)
+                )
               )
               || (
                 changed.hasOnly(['status', 'endReason', 'gameState', 'cancelProposal', 'cancelAttempts', 'revision', 'updatedAt'])
                 && isValidTerminalPair(after.status, after.endReason)
                 && isNonNegInt(after.revision, 1000000) && after.revision >= before.revision
-                && isNonNegInt(after.cancelAttempts, 5) && after.cancelAttempts >= before.cancelAttempts
+                && isNonNegInt(after.cancelAttempts, 1000000) && after.cancelAttempts == before.cancelAttempts
                 && (!changed.hasAny(['gameState']) || isValidGameState(before.game, after.gameState))
                 && (!changed.hasAny(['cancelProposal']) || isValidCancelProposal(after.cancelProposal))
                 && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeMatchId == matchId
@@ -289,7 +333,7 @@ service cloud.firestore {
     function isValidLeaderboard(data, userId) {
       return data is map
         && data.keys().hasAll(['uid', 'nickname', 'avatar', 'stats', 'isPublic', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'nickname', 'avatar', 'stats', 'isPublic', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'nickname', 'avatar', 'stats', 'isPublic', 'updatedAt', 'avatarStyle'])
         && isValidId(data.uid) && data.uid == userId && data.uid == request.auth.uid
         && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 12
         && isValidAvatar(data.avatar)
@@ -303,19 +347,33 @@ service cloud.firestore {
       return matchData.status == 'playing' && matchData.ownerId == request.auth.uid;
     }
 
+    function isValidCancelQuotaUpdate(previous, next) {
+      return next is map && next.keys().hasOnly(['startedAt', 'used'])
+        && next.startedAt is timestamp && next.used is int
+        && (
+          ((previous == null || request.time >= previous.startedAt + duration.value(7, 'd'))
+            && next.startedAt == request.time && next.used == 1)
+          || (previous != null && request.time < previous.startedAt + duration.value(7, 'd')
+            && next.startedAt == previous.startedAt && next.used == previous.used + 1 && next.used <= 2)
+        );
+    }
+
     function isValidUserUpdate() {
       let before = resource.data;
       let after = request.resource.data;
       let changed = after.diff(before).affectedKeys();
       return after.updatedAt == request.time && (
         (
-          changed.hasOnly(['nickname', 'avatar', 'bio', 'settings', 'updatedAt'])
+          changed.hasOnly(['nickname', 'avatar', 'avatarStyle', 'bio', 'settings', 'updatedAt'])
           && (!changed.hasAny(['nickname']) || (after.nickname is string && after.nickname.size() >= 1 && after.nickname.size() <= 12))
           && (!changed.hasAny(['avatar']) || isValidAvatar(after.avatar))
+          && (!changed.hasAny(['avatarStyle']) || canEquipAvatarStyle(after.avatarStyle, before.get('avatarStyle', {})))
           && (!changed.hasAny(['bio']) || (after.bio is string && after.bio.size() <= 60))
           && (!changed.hasAny(['settings']) || isValidSettings(after.settings))
         )
         || (changed.hasOnly(['stats', 'updatedAt']) && isValidStats(after.stats))
+        || (changed.hasOnly(['cancelQuota', 'updatedAt'])
+          && isValidCancelQuotaUpdate(before.get('cancelQuota', null), after.cancelQuota))
         || (
           changed.hasOnly(['activeMatchId', 'updatedAt'])
           && before.activeMatchId == null && isValidId(after.activeMatchId)
@@ -328,6 +386,49 @@ service cloud.firestore {
           && (!changed.hasAny(['stats']) || isValidStats(after.stats))
         )
       );
+    }
+
+    function isAvatarItem(item) {
+      return item is string && item.matches('^(spring|summer|autumn|winter)_(background|outfit|hat|prop|effect)$');
+    }
+
+    function avatarPointsMatchWinner(result, userId) {
+      let state = result.gameState;
+      let account = /databases/$(database)/documents/users/$(userId);
+      return state.phase == 'summary' && result.seats.size() > 1 && (
+        (result.game == 'daifugo' && result.seats[state.finishOrder[0]].id == userId)
+        || (result.game == 'doudizhu' && state.landlordIndex >= 0 && state.winnerIndex != null
+          && ((state.winnerIndex == state.landlordIndex) == (result.seats[state.landlordIndex].id == userId)))
+        || (result.game == 'yacht'
+          && getAfter(account).data.stats.yacht.wins == get(account).data.stats.yacht.wins + 1)
+      );
+    }
+
+    function hasNewAvatarWin(userId, entry) {
+      let matchPath = /databases/$(database)/documents/matches/$(entry.matchId);
+      let afterMatch = getAfter(matchPath).data;
+      let history = getAfter(/databases/$(database)/documents/users/$(userId)/history/$(entry.recordId)).data;
+      return get(matchPath).data.status == 'playing'
+        && afterMatch.ownerId == userId && afterMatch.status == 'finished' && afterMatch.endReason == 'completed'
+        && history.ownerId == userId && history.matchId == entry.matchId
+        && history.result == 'win' && history.createdAt == request.time
+        && avatarPointsMatchWinner(afterMatch, userId);
+    }
+
+    function isValidAvatarWalletWrite(userId, balance, owned) {
+      let next = request.resource.data;
+      let entry = next.entry;
+      return next.keys().hasOnly(['balance', 'owned', 'entry'])
+        && next.balance is int && next.balance >= 0 && next.owned is list && next.owned.size() <= 20
+        && entry is map && (
+          (entry.kind == 'purchase' && entry.keys().hasOnly(['kind', 'item'])
+            && isAvatarItem(entry.item) && !owned.hasAny([entry.item])
+            && next.owned.size() == owned.size() + 1 && next.owned.hasAll(owned) && next.owned.hasAny([entry.item])
+            && next.balance == balance - 20)
+          || (entry.kind == 'win' && entry.keys().hasOnly(['kind', 'matchId', 'recordId'])
+            && isValidId(entry.matchId) && isValidId(entry.recordId) && next.owned == owned
+            && next.balance == balance + 10 && hasNewAvatarWin(userId, entry))
+        );
     }
 
     // --- Collection Rules ---
@@ -343,6 +444,13 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow update: if isOwner(userId) && isValidId(userId) && isValidUserUpdate();
       allow delete: if false;
+
+      match /avatarWallet/current {
+        allow get: if isOwner(userId) && isValidId(userId);
+        allow create: if isOwner(userId) && isValidId(userId) && isValidAvatarWalletWrite(userId, 0, []);
+        allow update: if isOwner(userId) && isValidId(userId)
+          && isValidAvatarWalletWrite(userId, resource.data.balance, resource.data.owned);
+      }
 
       match /history/{recordId} {
         allow get: if isOwner(userId) && isValidId(userId) && isValidId(recordId);
@@ -374,13 +482,19 @@ service cloud.firestore {
       allow create: if isOwner(userId)
         && isValidId(userId)
         && isValidLeaderboard(incoming(), userId)
+        && (!incoming().keys().hasAny(['avatarStyle'])
+          || (isValidAvatarStyle(incoming().avatarStyle)
+            && getAfter(/databases/$(database)/documents/users/$(userId)).data.get('avatarStyle', null) == incoming().avatarStyle))
         && incoming().updatedAt == request.time;
       allow update: if isOwner(userId)
         && isValidId(userId)
         && isValidLeaderboard(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'avatar', 'stats', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'avatar', 'avatarStyle', 'stats', 'updatedAt'])
+        && (!incoming().diff(existing()).affectedKeys().hasAny(['avatarStyle'])
+          || (isValidAvatarStyle(incoming().avatarStyle)
+            && getAfter(/databases/$(database)/documents/users/$(userId)).data.get('avatarStyle', null) == incoming().avatarStyle));
       allow delete: if false;
     }
   }

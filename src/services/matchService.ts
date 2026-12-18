@@ -15,7 +15,12 @@ import {
 import { DEFAULT_SETTINGS, EMPTY_STATS } from '../data/seed';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
+  AVATAR_ITEM_IDS, AVATAR_ITEM_PRICE, AVATAR_WIN_BONUS, AvatarItemId, AvatarStyle,
+  AvatarWallet, readAvatarWallet, sanitizeAvatarStyle,
+} from '../types/avatar';
+import {
   AvatarId,
+  BotSpeed,
   GameType,
   LeaderboardEntry,
   MatchRecord,
@@ -28,6 +33,8 @@ import {
   MatchDoc,
   MatchEndReason,
   MatchStatus,
+  MAX_WEEKLY_CANCEL_PROPOSALS,
+  remainingCancelProposals,
   sanitizeSeat,
   SerializedGameState,
   UserAccountDoc,
@@ -129,6 +136,7 @@ export async function ensureUserAccount(user: User): Promise<UserAccountDoc> {
           uid: user.uid,
           nickname: sanitizeNickname(data.nickname),
           avatar: sanitizeAvatar(data.avatar),
+          ...(data.avatarStyle ? { avatarStyle: sanitizeAvatarStyle(data.avatarStyle) } : {}),
           stats: sanitizeStats(data.stats),
           isPublic: true,
           updatedAt: serverTimestamp(),
@@ -186,11 +194,13 @@ export async function updateUserProfile(
   uid: string,
   nickname: string,
   avatar: AvatarId,
-  bio: string
+  bio: string,
+  avatarStyle: AvatarStyle
 ): Promise<void> {
   const cleanNick = sanitizeNickname(nickname);
   const cleanAvatar = sanitizeAvatar(avatar);
   const cleanBio = sanitizeBio(bio);
+  const style = sanitizeAvatarStyle(avatarStyle);
   const userRef = doc(db, 'users', uid);
   const lbRef = doc(db, 'leaderboard', uid);
 
@@ -200,11 +210,13 @@ export async function updateUserProfile(
       nickname: cleanNick,
       avatar: cleanAvatar,
       bio: cleanBio,
+      avatarStyle: style,
       updatedAt: serverTimestamp(),
     });
     batch.update(lbRef, {
       nickname: cleanNick,
       avatar: cleanAvatar,
+      avatarStyle: style,
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
@@ -225,6 +237,22 @@ export async function updateUserSettings(uid: string, settings: UserSettings): P
   }
 }
 
+export async function purchaseAvatarItem(uid: string, item: AvatarItemId): Promise<'purchased' | 'owned' | 'insufficient'> {
+  if (!AVATAR_ITEM_IDS.includes(item)) throw new Error('Unknown avatar item');
+  const walletRef = doc(db, 'users', uid, 'avatarWallet', 'current');
+  return runTransaction(db, async (tx) => {
+    const wallet = readAvatarWallet((await tx.get(walletRef)).data() as AvatarWallet | undefined);
+    if (wallet.owned.includes(item)) return 'owned';
+    if (wallet.balance < AVATAR_ITEM_PRICE) return 'insufficient';
+    tx.set(walletRef, {
+      balance: wallet.balance - AVATAR_ITEM_PRICE,
+      owned: [...wallet.owned, item],
+      entry: { kind: 'purchase', item },
+    });
+    return 'purchased';
+  });
+}
+
 export async function startMatchTransaction(params: {
   uid: string;
   roomCode: string;
@@ -234,6 +262,7 @@ export async function startMatchTransaction(params: {
   seats: RoomSeat[];
   initialGameState: SerializedGameState;
   controllerId: string;
+  botSpeed: BotSpeed;
 }): Promise<{ match: MatchDoc } | { lockedMatchId: string }> {
   const { uid, roomCode, roomTitle, game, maxPlayers, seats, initialGameState, controllerId } = params;
   const matchId = generateId('match');
@@ -265,6 +294,7 @@ export async function startMatchTransaction(params: {
         status: 'playing',
         endReason: null,
         controllerId,
+        botSpeed: params.botSpeed,
         revision: 0,
         seats: cleanSeats,
         gameState: initialGameState,
@@ -331,12 +361,13 @@ export async function claimMatchControl(matchId: string, controllerId: string): 
 }
 
 export class MatchControlLostError extends Error {}
+export class CancelProposalLimitError extends Error {}
 
 export async function updateCancelProposal(
   matchId: string,
   cancelProposal: CancelProposal | null,
-  cancelAttempts: number,
-  controllerId: string
+  controllerId: string,
+  newProposal = false
 ): Promise<void> {
   const matchRef = doc(db, 'matches', matchId);
   try {
@@ -344,6 +375,24 @@ export async function updateCancelProposal(
       const snapshot = await tx.get(matchRef);
       const match = snapshot.data() as MatchDoc | undefined;
       if (!match || match.status !== 'playing' || match.controllerId !== controllerId) {
+        throw new MatchControlLostError();
+      }
+      if (newProposal) {
+        if (match.cancelProposal?.status === 'pending') throw new MatchControlLostError();
+        const userRef = doc(db, 'users', match.ownerId);
+        const user = (await tx.get(userRef)).data() as UserAccountDoc | undefined;
+        const quota = user?.cancelQuota;
+        const remaining = remainingCancelProposals(quota);
+        if (remaining === 0) throw new CancelProposalLimitError();
+        const currentQuota = remaining < MAX_WEEKLY_CANCEL_PROPOSALS ? quota : undefined;
+        tx.update(userRef, {
+          cancelQuota: {
+            startedAt: currentQuota?.startedAt ?? serverTimestamp(),
+            used: (currentQuota?.used ?? 0) + 1,
+          },
+          updatedAt: serverTimestamp(),
+        });
+      } else if (match.cancelProposal?.status !== 'pending') {
         throw new MatchControlLostError();
       }
       tx.update(matchRef, {
@@ -356,12 +405,12 @@ export async function updateCancelProposal(
               rejectedBy: cancelProposal.rejectedBy ? cancelProposal.rejectedBy.slice(0, 24) : null,
             }
           : null,
-        cancelAttempts: clampInt(cancelAttempts, 0, 5),
+        cancelAttempts: match.cancelAttempts + (newProposal ? 1 : 0),
         updatedAt: serverTimestamp(),
       });
     });
   } catch (error) {
-    if (error instanceof MatchControlLostError) throw error;
+    if (error instanceof MatchControlLostError || error instanceof CancelProposalLimitError) throw error;
     handleFirestoreError(error, OperationType.UPDATE, `matches/${matchId}`);
   }
 }
@@ -384,7 +433,7 @@ export async function concludeMatchTransaction(params: {
     detail: string;
     playedAtLabel: string;
   };
-}): Promise<{ alreadyConcluded: boolean; recordId?: string }> {
+}): Promise<{ alreadyConcluded: boolean; recordId?: string; avatarPoints?: number }> {
   const {
     uid,
     matchId,
@@ -418,6 +467,11 @@ export async function concludeMatchTransaction(params: {
         throw new MatchControlLostError();
       }
 
+      const walletRef = doc(userRef, 'avatarWallet', 'current');
+      const earnsAvatarPoints = status === 'finished' && historyEntry?.result === 'win' && matchData.seats.length > 1;
+      const rewardWallet = earnsAvatarPoints
+        ? readAvatarWallet((await tx.get(walletRef)).data() as AvatarWallet | undefined)
+        : null;
       const matchPatch: Record<string, unknown> = {
         status,
         endReason,
@@ -440,7 +494,7 @@ export async function concludeMatchTransaction(params: {
         matchPatch.cancelAttempts = clampInt(
           Math.max(matchData.cancelAttempts, cancelAttempts),
           0,
-          5
+          1000000
         );
       }
       if (revision !== undefined) {
@@ -478,8 +532,15 @@ export async function concludeMatchTransaction(params: {
           createdAt: serverTimestamp(),
         });
       }
+      if (rewardWallet && recordId) {
+        tx.set(walletRef, {
+          ...rewardWallet,
+          balance: rewardWallet.balance + AVATAR_WIN_BONUS,
+          entry: { kind: 'win', matchId, recordId },
+        });
+      }
 
-      return { alreadyConcluded: false, recordId };
+      return { alreadyConcluded: false, recordId, avatarPoints: rewardWallet ? AVATAR_WIN_BONUS : undefined };
     });
   } catch (error) {
     if (error instanceof MatchControlLostError) throw error;
@@ -521,6 +582,7 @@ export async function fetchLeaderboard(): Promise<LeaderboardEntry[]> {
         id: d.id,
         nickname: sanitizeNickname(data.nickname),
         avatar: sanitizeAvatar(data.avatar),
+        avatarStyle: sanitizeAvatarStyle(data.avatarStyle),
         stats: sanitizeStats(data.stats),
       };
     });

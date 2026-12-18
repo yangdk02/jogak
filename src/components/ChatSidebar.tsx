@@ -1,3 +1,4 @@
+import { OverflowText } from './OverflowText';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { QUICK_EMOJIS } from '../data/seed';
 import { ChatMessage, GameRoom, OnlineUser, UserProfile } from '../types/game';
@@ -55,7 +56,7 @@ export function ChatSidebar({
         <header className="px-sub-titlebar flex items-center justify-between px-2.5 py-1.5">
           <div className="flex items-center gap-1.5 min-w-0">
             <PixelIcon name="chat" className="w-4 h-4" />
-            <h2 className="text-sm font-bold text-[#1B3D5E] truncate">{channelLabel}</h2>
+            <OverflowText as="h2" className="text-sm font-bold text-[#1B3D5E]">{channelLabel}</OverflowText>
           </div>
           {onCloseMobile && (
             <button
@@ -148,11 +149,11 @@ export function ChatSidebar({
         <header className="px-sub-titlebar flex items-center justify-between px-2.5 py-1.5">
           <div className="flex items-center gap-1.5 min-w-0">
             <PixelIcon name="users" className="w-4 h-4" />
-            <h2 className="text-sm font-bold text-[#1B3D5E] truncate tabular-nums">
+            <OverflowText as="h2" className="text-sm font-bold text-[#1B3D5E] tabular-nums">
               {activeRoom
                 ? `참여자 (${activeRoom.seats.length}/${activeRoom.maxPlayers})`
                 : `접속 유저 (${totalOnline}명)`}
-            </h2>
+            </OverflowText>
           </div>
           <button
             type="button"
@@ -180,10 +181,10 @@ export function ChatSidebar({
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <PixelAvatar avatar={seat.avatar} className="w-5 h-5" />
-                      <span className="truncate text-[#183858]">
+                      <OverflowText className="text-[#183858]">
                         {seat.nickname}
                         {seat.isMe ? ' (나)' : ''}
-                      </span>
+                      </OverflowText>
                     </div>
                     <span className="text-[12px] text-[#4C6E91] whitespace-nowrap shrink-0">
                       {seat.isHost ? '방장' : seat.isReady ? '준비' : '대기'}
@@ -204,10 +205,10 @@ export function ChatSidebar({
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <PixelAvatar avatar={sp.avatar} className="w-5 h-5" />
-                          <span className="truncate text-[#2B5075]">
+                          <OverflowText className="text-[#2B5075]">
                             {sp.nickname}
                             {sp.isMe ? ' (나)' : ''}
-                          </span>
+                          </OverflowText>
                         </div>
                         <span className="text-[12px] text-[#5B7C9E] whitespace-nowrap shrink-0">관전</span>
                       </div>
@@ -224,7 +225,7 @@ export function ChatSidebar({
                 >
                   <span className="flex items-center gap-2 min-w-0">
                     <PixelAvatar avatar={me.avatar} className="w-5 h-5" />
-                    <span className="truncate font-bold text-[#143352]">{me.nickname} (나)</span>
+                    <OverflowText className="font-bold text-[#143352]">{me.nickname} (나)</OverflowText>
                   </span>
                   <span className="text-[12px] text-[#3B628A] whitespace-nowrap shrink-0">로비</span>
                 </button>
@@ -237,7 +238,7 @@ export function ChatSidebar({
                   >
                     <span className="flex items-center gap-2 min-w-0">
                       <PixelAvatar avatar={u.avatar} className="w-5 h-5" />
-                      <span className="truncate text-[#1E4164]">{u.nickname}</span>
+                      <OverflowText className="text-[#1E4164]">{u.nickname}</OverflowText>
                     </span>
                     <span className="text-[12px] text-[#507294] whitespace-nowrap shrink-0 tabular-nums">
                       {u.location}

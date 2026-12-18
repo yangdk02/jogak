@@ -255,7 +255,7 @@ export const INITIAL_CHAT: ChatMessage[] = [
     channel: 'lobby',
     senderId: 'system',
     senderName: '안내',
-    text: 'JOGAK 라운지에 오신 걸 환영해요. 방에 바로 입장하거나 봇과 연습해 보세요.',
+    text: '조각에 오신 걸 환영해요. 방에 바로 입장하거나 봇과 연습해 보세요.',
     timestamp: '13:40',
     isSystem: true,
   },

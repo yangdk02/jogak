@@ -402,6 +402,80 @@
   color: #7b9ab8;
 }
 
+.px-select {
+  appearance: none;
+  padding-inline: 0.55rem 1.8rem;
+  color: #204264;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='6' viewBox='0 0 9 6' shape-rendering='crispEdges'%3E%3Cpath fill='%23204264' d='M0 0h9v2H7v2H5v2H4V4H2V2H0z'/%3E%3C/svg%3E");
+  background-position: right 0.55rem center;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+@supports (appearance: base-select) {
+  .px-select,
+  .px-select::picker(select) {
+    appearance: base-select;
+  }
+
+  .px-select::picker-icon {
+    display: none;
+  }
+
+  .px-select::picker(select) {
+    margin-block: 3px;
+    border: 2px solid #3c658e;
+    border-radius: 0;
+    padding: 2px;
+    color: #204264;
+    background: #e6f3fe;
+    box-shadow: 2px 2px #86acd4, inset 1px 1px #fff;
+  }
+
+  .px-select option {
+    min-height: 1.75rem;
+    padding: 0.2rem 0.45rem;
+  }
+
+  .px-select option:hover,
+  .px-select option:focus-visible,
+  .px-select option:checked {
+    color: #fff;
+    background: #2f73b5;
+  }
+}
+
+.px-overflow-text {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.px-overflow-text > span {
+  display: block;
+  width: max-content;
+}
+
+.px-overflow-text[data-overflow] > span {
+  animation: px-scroll-label var(--text-duration) ease-in-out infinite alternate;
+}
+
+@keyframes px-scroll-label {
+  0%, 18% { transform: translateX(0); }
+  82%, 100% { transform: translateX(var(--text-offset)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .px-overflow-text[data-overflow] {
+    overflow-x: auto;
+  }
+
+  .px-overflow-text[data-overflow] > span {
+    animation: none;
+  }
+}
+
 /* Custom Pixel Scrollbar */
 .px-scroll::-webkit-scrollbar {
   width: 12px;

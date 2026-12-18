@@ -1,24 +1,7 @@
 import { AvatarId, GameType } from '../types/game';
 
 export function PixelLogo({ className = 'w-7 h-7' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 16 16" shapeRendering="crispEdges" className={className} aria-hidden="true">
-      {/* Jigsaw-piece inspired pixel block for JOGAK */}
-      <rect x="3" y="2" width="10" height="12" fill="#23476C" />
-      <rect x="2" y="3" width="12" height="10" fill="#23476C" />
-      <rect x="6" y="1" width="4" height="2" fill="#23476C" />
-      <rect x="13" y="6" width="2" height="4" fill="#23476C" />
-      <rect x="4" y="3" width="8" height="10" fill="#FDE68A" />
-      <rect x="3" y="4" width="10" height="8" fill="#FBBF24" />
-      <rect x="7" y="2" width="2" height="2" fill="#FDE68A" />
-      <rect x="12" y="7" width="2" height="2" fill="#F59E0B" />
-      <rect x="4" y="4" width="3" height="2" fill="#FEF3C7" />
-      {/* Pixel J */}
-      <rect x="8" y="5" width="2" height="5" fill="#1E3F61" />
-      <rect x="6" y="9" width="2" height="2" fill="#1E3F61" />
-      <rect x="5" y="8" width="1" height="2" fill="#1E3F61" />
-    </svg>
-  );
+  return <img src="/favicon.svg" className={className} alt="" />;
 }
 
 export function PixelCloud({ className = 'w-24 h-12' }: { className?: string }) {

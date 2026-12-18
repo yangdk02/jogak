@@ -3,6 +3,7 @@ import { DaifugoPile, dealDaifugo } from '../engines/daifugo';
 import { dealDoudizhu, DoudizhuPile } from '../engines/doudizhu';
 import { getTotalScore, YachtCategory, YachtScoreSheet } from '../engines/yacht';
 import { AvatarId, Card, GameType, PlayerStats, RoomSeat, UserSettings } from './game';
+import { AvatarStyle, sanitizeAvatarStyle } from './avatar';
 
 export type MatchStatus = 'playing' | 'finished' | 'forfeited' | 'cancelled';
 
@@ -19,6 +20,7 @@ export interface CancelProposal {
 }
 
 export interface StoredSeat {
+  avatarStyle?: AvatarStyle;
   id: string;
   nickname: string;
   avatar: AvatarId;
@@ -112,6 +114,7 @@ export type SerializedGameState =
   | SerializedYachtState;
 
 export interface MatchDoc {
+  botSpeed?: UserSettings['botSpeed'];
   matchId: string;
   ownerId: string;
   roomCode: string;
@@ -131,6 +134,8 @@ export interface MatchDoc {
 }
 
 export interface UserAccountDoc {
+  avatarStyle?: AvatarStyle;
+  cancelQuota?: { startedAt: Timestamp; used: number };
   uid: string;
   nickname: string;
   avatar: AvatarId;
@@ -142,7 +147,13 @@ export interface UserAccountDoc {
   updatedAt?: Timestamp | null;
 }
 
-export const MAX_CANCEL_ATTEMPTS = 2;
+export const MAX_WEEKLY_CANCEL_PROPOSALS = 2;
+export const CANCEL_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function remainingCancelProposals(quota: UserAccountDoc['cancelQuota'], now = Date.now()): number {
+  if (!quota || now >= quota.startedAt.toMillis() + CANCEL_WINDOW_MS) return MAX_WEEKLY_CANCEL_PROPOSALS;
+  return Math.max(0, MAX_WEEKLY_CANCEL_PROPOSALS - quota.used);
+}
 
 export const CANCEL_REASONS = [
   '급한 일이 생겼습니다',
@@ -155,6 +166,9 @@ export function sanitizeSeat(seat: RoomSeat): StoredSeat {
     id: seat.id,
     nickname: seat.nickname.trim().slice(0, 20) || '플레이어',
     avatar: seat.avatar,
+    ...(seat.avatarStyle && Object.values(seat.avatarStyle).some(Boolean)
+      ? { avatarStyle: sanitizeAvatarStyle(seat.avatarStyle) }
+      : {}),
     isBot: Boolean(seat.isBot),
     isHost: Boolean(seat.isHost),
     isReady: Boolean(seat.isReady),
@@ -164,6 +178,7 @@ export function sanitizeSeat(seat: RoomSeat): StoredSeat {
 export function hydrateSeats(seats: StoredSeat[], uid: string): RoomSeat[] {
   return seats.map((s) => ({
     ...s,
+    avatarStyle: s.avatarStyle ? sanitizeAvatarStyle(s.avatarStyle) : undefined,
     isMe: !s.isBot && s.id === uid,
   }));
 }
@@ -363,7 +378,7 @@ export function createInitialGameState(
     selectedToRoll: [false, false, false, false, false],
     rollsLeft: 3,
     hasRolled: false,
-    sheets: Array.from({ length: Math.min(4, Math.max(1, seatCount)) }, () => ({})),
+    sheets: Array.from({ length: Math.min(6, Math.max(1, seatCount)) }, () => ({})),
     lastPick: null,
   });
 }

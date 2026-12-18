@@ -1,3 +1,5 @@
+import { AvatarScene } from '../AvatarScene';
+import { OverflowText } from '../OverflowText';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sortHand } from '../../engines/cards';
 import {
@@ -26,7 +28,7 @@ import {
 } from '../../types/match';
 import { useTurnAlert } from '../../hooks/useTurnAlert';
 import { sound } from '../../utils/sound';
-import { PixelAvatar, PixelIcon } from '../PixelArt';
+import { PixelIcon } from '../PixelArt';
 import { CardBackStack, PlayingCard } from '../PlayingCard';
 
 interface DoudizhuGameProps {
@@ -477,9 +479,9 @@ export function DoudizhuGame({
                 }`}
               >
                 <div className="flex items-center gap-2">
-                  <PixelAvatar avatar={seat.avatar} className="w-8 h-8" />
+                  <AvatarScene avatar={seat.avatar} style={seat.avatarStyle} mode="portrait" className="w-8 h-8" />
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold truncate">{seat.nickname}</p>
+                    <OverflowText as="p" className="text-xs font-bold">{seat.nickname}</OverflowText>
                     <p className="text-[12px] text-[#4C6E91] tabular-nums flex items-center gap-1">
                       {state.landlordIndex >= 0 && (
                         isLandlord ? (
@@ -603,7 +605,7 @@ export function DoudizhuGame({
           <div className="bg-[#122D46]/55 border-2 border-white/20 p-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs text-white">
               <div className="flex items-center gap-2">
-                <PixelAvatar avatar={players[myIndex].avatar} className="w-6 h-6" />
+                <AvatarScene avatar={players[myIndex].avatar} style={players[myIndex].avatarStyle} mode="portrait" className="w-6 h-6" />
                 <span className="font-bold">
                   {players[myIndex].nickname} ({myHand.length}장)
                 </span>
@@ -720,7 +722,7 @@ export function DoudizhuGame({
                         }`}
                       >
                         <div className="flex items-center gap-2">
-                          <PixelAvatar avatar={seat.avatar} className="w-6 h-6" />
+                          <AvatarScene avatar={seat.avatar} style={seat.avatarStyle} mode="portrait" className="w-6 h-6" />
                           <span>
                             {seat.nickname} ({isL ? '지주' : '소작농'})
                           </span>

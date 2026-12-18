@@ -1,7 +1,9 @@
+import { OverflowText } from './OverflowText';
 import { useMemo, useState } from 'react';
-import { GAME_META, GameRoom, GameType, UserProfile } from '../types/game';
+import { BotSpeed, GAME_META, GAME_TYPES, GameRoom, GameType, UserProfile } from '../types/game';
 import { sound } from '../utils/sound';
 import { GameBanner, GameIcon, PixelIcon } from './PixelArt';
+import { BotSpeedSelect } from './BotSpeedSelect';
 
 export interface ActiveMatchBannerInfo {
   code: string;
@@ -11,22 +13,23 @@ export interface ActiveMatchBannerInfo {
 }
 
 interface LobbyViewProps {
-  focusedGame: GameType | null; // null = full lobby overview
+  focusedGame: GameType | null;
+  showGameCatalog: boolean;
   rooms: GameRoom[];
   profile: UserProfile;
+  defaultBotSpeed: BotSpeed;
   activeMatchBanner?: ActiveMatchBannerInfo | null;
   onResumeActiveMatch?: () => void;
   onOpenActiveMatchExit?: () => void;
-  onSelectGameTab: (game: GameType) => void;
+  onSelectGame: (game: GameType) => void;
+  onOpenGameCatalog: () => void;
   onOpenCreateRoom: (defaultGame?: GameType) => void;
-  onQuickPlay: (game: GameType, solo?: boolean) => void;
+  onQuickPlay: (game: GameType, solo: boolean, botSpeed: BotSpeed) => void;
   onJoinRoom: (room: GameRoom, asSpectator: boolean) => void;
   onOpenRules: (game: GameType) => void;
 }
 
 type RoomFilter = 'all' | GameType | 'waiting';
-
-const GAME_ORDER: GameType[] = ['daifugo', 'doudizhu', 'yacht'];
 
 function pct(wins: number, games: number): string {
   if (games === 0) return '0%';
@@ -35,12 +38,15 @@ function pct(wins: number, games: number): string {
 
 export function LobbyView({
   focusedGame,
+  showGameCatalog,
   rooms,
   profile,
+  defaultBotSpeed,
   activeMatchBanner = null,
   onResumeActiveMatch,
   onOpenActiveMatchExit,
-  onSelectGameTab,
+  onSelectGame,
+  onOpenGameCatalog,
   onOpenCreateRoom,
   onQuickPlay,
   onJoinRoom,
@@ -48,18 +54,16 @@ export function LobbyView({
 }: LobbyViewProps) {
   const [filter, setFilter] = useState<RoomFilter>('all');
   const [query, setQuery] = useState('');
+  const [selectedBotSpeed, setSelectedBotSpeed] = useState<BotSpeed | null>(null);
+  const botSpeed = selectedBotSpeed ?? defaultBotSpeed;
   const isLocked = Boolean(activeMatchBanner);
 
   const filteredRooms = useMemo(() => {
     const q = query.trim().toLowerCase();
     return rooms.filter((room) => {
       if (focusedGame && room.game !== focusedGame) return false;
-      if (!focusedGame) {
-        if (filter === 'waiting' && room.status !== 'waiting') return false;
-        if (filter !== 'all' && filter !== 'waiting' && room.game !== filter) return false;
-      } else if (filter === 'waiting' && room.status !== 'waiting') {
-        return false;
-      }
+      if (filter === 'waiting' && (room.status !== 'waiting' || room.seats.length >= room.maxPlayers)) return false;
+      if (!focusedGame && filter !== 'all' && filter !== 'waiting' && room.game !== filter) return false;
       if (!q) return true;
       const host = room.seats.find((s) => s.isHost)?.nickname ?? '';
       return (
@@ -85,9 +89,9 @@ export function LobbyView({
           <div className="flex items-center gap-2.5 min-w-0">
             <GameIcon game={activeMatchBanner.game} className="w-6 h-6" />
             <div className="min-w-0">
-              <p className="font-bold text-[#1F1200] truncate">
+              <OverflowText as="p" className="font-bold text-[#1F1200]">
                 진행 중인 게임 · #{activeMatchBanner.code} {activeMatchBanner.title}
-              </p>
+              </OverflowText>
               <p className="text-[#78350F] tabular-nums">
                 {GAME_META[activeMatchBanner.game].name} · {activeMatchBanner.progress} · 종료 전에는 다른 게임을 시작할 수 없습니다
               </p>
@@ -115,78 +119,56 @@ export function LobbyView({
           </div>
         </section>
       )}
-      {/* Top Section: Either 3-Game Showcase Strip (Lobby) or Focused Game Header */}
-      {!focusedGame ? (
-        <section aria-label="게임 종목 선택" className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-          {GAME_ORDER.map((game) => {
+      {showGameCatalog && (
+        <section aria-label="게임 선택" className="px-scroll grid min-h-0 grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4 overflow-y-auto p-0.5">
+          {GAME_TYPES.map((game) => {
             const meta = GAME_META[game];
-            const waiting = countWaiting(game);
             return (
-              <article key={game} className="px-panel flex flex-col p-3 gap-2.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      sound.play('click');
-                      onSelectGameTab(game);
-                    }}
-                    className="font-pixel-display text-2xl tracking-wide text-[#18395B] hover:text-[#2F73B5] text-left bg-transparent border-0 p-0 whitespace-nowrap"
-                  >
+              <button
+                key={game}
+                type="button"
+                aria-label={meta.name}
+                onClick={() => {
+                  sound.play('click');
+                  onSelectGame(game);
+                }}
+                className="px-panel group flex flex-col p-4 gap-3 text-left hover:bg-[#F0F8FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#24578A]"
+              >
+                <span aria-hidden="true" className="block w-full border-2 border-[#3C668F] bg-[#A6D1F6] overflow-hidden">
+                  <GameBanner game={game} className="w-full aspect-[2/1] block object-cover" />
+                </span>
+                <span className="flex w-full items-baseline justify-between gap-2">
+                  <span className="font-pixel-display text-2xl text-[#18395B] group-hover:text-[#2F73B5]">
                     {meta.name}
-                  </button>
+                  </span>
                   <span className="text-xs text-[#4D7094] whitespace-nowrap tabular-nums">
                     {meta.playersLabel}
                   </span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    sound.play('click');
-                    onSelectGameTab(game);
-                  }}
-                  aria-label={`${meta.name} 로비 열기`}
-                  className="block w-full border-2 border-[#3C668F] bg-[#A6D1F6] overflow-hidden p-0 hover:brightness-105 transition-[filter] duration-150"
-                >
-                  <GameBanner game={game} className="w-full h-32 block object-cover" />
-                </button>
-
-                <p className="text-xs text-[#3D6185] leading-relaxed min-h-[2.4rem]">
+                </span>
+                <span className="text-xs text-[#3D6185] leading-relaxed">
                   {meta.shortDesc}
-                </p>
-
-                <div className="text-[12px] text-[#507294] tabular-nums flex items-center gap-1.5">
-                  <span>{meta.genre}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>대기방 {waiting}</span>
-                </div>
-
-                <div className="flex items-center gap-2 pt-0.5 mt-auto">
-                  <button
-                    type="button"
-                    disabled={isLocked}
-                    onClick={() => onQuickPlay(game)}
-                    className="px-btn flex-1 h-10 text-xs font-bold whitespace-nowrap"
-                  >
-                    {isLocked ? '게임 진행 중' : '빠른 대전'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      sound.play('click');
-                      onSelectGameTab(game);
-                    }}
-                    className="px-btn h-10 px-3 text-xs whitespace-nowrap"
-                  >
-                    상세
-                  </button>
-                </div>
-              </article>
+                </span>
+                <span className="mt-auto text-xs text-[#4D7094] tabular-nums">
+                  대기방 {countWaiting(game)}개
+                </span>
+              </button>
             );
           })}
         </section>
-      ) : (
-        focusedMeta && (
+      )}
+
+      {focusedGame && focusedMeta && (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              sound.play('click');
+              onOpenGameCatalog();
+            }}
+            className="px-btn self-start h-8 px-3 text-xs font-bold"
+          >
+            ← 게임 목록
+          </button>
           <section className="px-panel p-4 grid grid-cols-1 md:grid-cols-[240px_1fr] gap-4 items-center">
             <div className="border-2 border-[#3C668F] bg-[#A6D1F6] overflow-hidden">
               <GameBanner game={focusedGame} className="w-full h-36 block" />
@@ -258,10 +240,11 @@ export function LobbyView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <BotSpeedSelect value={botSpeed} onChange={setSelectedBotSpeed} />
                 <button
                   type="button"
                   disabled={isLocked}
-                  onClick={() => onQuickPlay(focusedGame, false)}
+                  onClick={() => onQuickPlay(focusedGame, false, botSpeed)}
                   className="px-btn-gold h-10 px-4 text-xs whitespace-nowrap"
                 >
                   봇과 바로 시작
@@ -270,7 +253,7 @@ export function LobbyView({
                   <button
                     type="button"
                     disabled={isLocked}
-                    onClick={() => onQuickPlay('yacht', true)}
+                    onClick={() => onQuickPlay('yacht', true, botSpeed)}
                     className="px-btn-primary h-10 px-4 text-xs font-bold whitespace-nowrap"
                   >
                     솔로 최고점 도전
@@ -294,10 +277,10 @@ export function LobbyView({
               </div>
             </div>
           </section>
-        )
+        </>
       )}
 
-      {/* Bottom Section: Live Room Directory (replaces unwanted mini-table preview) */}
+      {!showGameCatalog && (
       <section className="px-subwindow flex flex-col flex-1 min-h-[240px]" aria-label="열린 방 목록">
         <div className="px-sub-titlebar flex flex-wrap items-center justify-between gap-2 px-3 py-2">
           <div className="flex items-center gap-2">
@@ -333,22 +316,8 @@ export function LobbyView({
 
         {/* Filter Bar */}
         <div className="flex flex-wrap items-center gap-1 px-3 py-2 bg-[#E6F3FE] border-b border-[#BBD8F3]">
-          {(focusedGame
-            ? ([
-                { id: 'all', label: '전체' },
-                { id: 'waiting', label: '입장 가능' },
-              ] as { id: RoomFilter; label: string }[])
-            : ([
-                { id: 'all', label: '전체' },
-                { id: 'daifugo', label: '대부호' },
-                { id: 'doudizhu', label: '투지주' },
-                { id: 'yacht', label: '요트' },
-                { id: 'waiting', label: '입장 가능' },
-              ] as { id: RoomFilter; label: string }[])
-          ).map((tab) => {
-            const active = Boolean(
-              filter === tab.id || (focusedGame && filter !== 'waiting' && tab.id === 'all')
-            );
+          {([{ id: 'all', label: '전체' }, { id: 'waiting', label: '입장 가능' }] as const).map((tab) => {
+            const active = filter === tab.id;
             return (
               <button
                 key={tab.id}
@@ -368,6 +337,20 @@ export function LobbyView({
               </button>
             );
           })}
+          {!focusedGame && (
+            <select
+              aria-label="게임 필터"
+              className="px-input px-select ml-auto h-7 text-xs"
+              value={filter === 'waiting' ? 'all' : filter}
+              onChange={(e) => {
+                sound.play('click');
+                setFilter(e.target.value as RoomFilter);
+              }}
+            >
+              <option value="all">게임</option>
+              {GAME_TYPES.map((game) => <option key={game} value={game}>{GAME_META[game].name}</option>)}
+            </select>
+          )}
         </div>
 
         {/* Room Table */}
@@ -409,7 +392,7 @@ export function LobbyView({
                       <td className="py-2.5 px-2 min-w-0">
                         <div className="flex items-center gap-1.5 min-w-0">
                           {room.password && <PixelIcon name="lock" className="w-3.5 h-3.5" />}
-                          <span className="font-bold text-[#163656] truncate">{room.title}</span>
+                          <OverflowText className="font-bold text-[#163656]">{room.title}</OverflowText>
                         </div>
                         <div className="text-[12px] text-[#587B9D] mt-0.5 tabular-nums">
                           방장 {host}
@@ -468,6 +451,7 @@ export function LobbyView({
           )}
         </div>
       </section>
+      )}
     </div>
   );
 }

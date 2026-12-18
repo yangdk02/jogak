@@ -1,5 +1,7 @@
+import { OverflowText } from './OverflowText';
 import { GAME_META, GameRoom } from '../types/game';
-import { GameBanner, PixelAvatar, PixelIcon } from './PixelArt';
+import { GameBanner, PixelIcon } from './PixelArt';
+import { AvatarScene } from './AvatarScene';
 
 interface WaitingRoomViewProps {
   room: GameRoom;
@@ -30,7 +32,7 @@ export function WaitingRoomView({
   const canSwitchToPlayer = isSpectator && room.seats.length < room.maxPlayers;
 
   return (
-    <div className="flex flex-col gap-4 h-full min-h-0">
+    <div className="px-scroll flex h-full min-h-0 flex-col gap-3 overflow-y-auto">
       {/* Room Header Card */}
       <section className="px-panel p-4 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3.5 min-w-0">
@@ -54,9 +56,9 @@ export function WaitingRoomView({
                 </>
               )}
             </div>
-            <h1 className="font-pixel-display text-2xl text-[#153452] truncate mt-0.5">
+            <OverflowText as="h1" className="font-pixel-display text-2xl text-[#153452] mt-0.5">
               {room.title}
-            </h1>
+            </OverflowText>
             <p className="text-xs text-[#446A8F] mt-1">
               {room.seats.length < meta.minPlayers
                 ? `최소 ${meta.minPlayers}명이 필요합니다. 빈 자리에 봇을 추가해 바로 시작할 수 있어요.`
@@ -75,15 +77,15 @@ export function WaitingRoomView({
       </section>
 
       {/* Seat Grid */}
-      <section className="flex-1 min-h-0" aria-label="플레이어 좌석">
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+      <section aria-label="플레이어 좌석">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-2.5">
           {Array.from({ length: room.maxPlayers }).map((_, idx) => {
             const seat = room.seats[idx];
             if (!seat) {
               return (
                 <div
                   key={`empty-${idx}`}
-                  className="px-inset p-4 flex flex-col items-center justify-center gap-2.5 min-h-[152px] text-center"
+                  className="px-inset flex min-h-48 flex-col items-center justify-center gap-2.5 p-2 text-center"
                 >
                   <span className="text-xs text-[#5A7D9F]">빈 좌석 {idx + 1}</span>
                   <button
@@ -99,7 +101,7 @@ export function WaitingRoomView({
             return (
               <div
                 key={seat.id}
-                className={`px-panel p-4 flex flex-col items-center justify-between gap-2 min-h-[152px] text-center ${
+                className={`px-panel flex min-w-0 flex-col items-stretch gap-1.5 p-1.5 text-center ${
                   seat.isMe ? 'bg-[#ECF6FF] border-[#2563EB]' : ''
                 }`}
               >
@@ -123,13 +125,13 @@ export function WaitingRoomView({
                   )}
                 </div>
 
-                <PixelAvatar avatar={seat.avatar} className="w-14 h-14" />
+                <AvatarScene avatar={seat.avatar} style={seat.avatarStyle} className="w-full" />
 
                 <div className="w-full">
-                  <p className="text-sm font-bold text-[#143352] truncate">
+                  <OverflowText as="p" className="text-sm font-bold text-[#143352]">
                     {seat.nickname}
                     {seat.isMe ? ' (나)' : ''}
-                  </p>
+                  </OverflowText>
                   <p
                     className={`text-xs mt-0.5 font-bold ${
                       seat.isHost || seat.isReady ? 'text-[#1E6B45]' : 'text-[#6A88A6]'

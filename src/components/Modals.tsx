@@ -1,11 +1,14 @@
+import { OverflowText } from './OverflowText';
 import { FormEvent, ReactNode, useState } from 'react';
 import { AVATAR_LIST } from '../data/seed';
+import { AvatarItemId, AvatarStyle, AvatarWallet, sanitizeAvatarStyle } from '../types/avatar';
 import {
   AvatarId,
   BotSpeed,
   CardSortMode,
   DesktopTheme,
   GAME_META,
+  GAME_TYPES,
   GameRoom,
   GameType,
   MatchRecord,
@@ -17,10 +20,13 @@ import {
   CANCEL_REASONS,
   describeMatchProgress,
   MatchDoc,
-  MAX_CANCEL_ATTEMPTS,
+  MAX_WEEKLY_CANCEL_PROPOSALS,
 } from '../types/match';
 import { sound } from '../utils/sound';
 import { MonaEmoji, PixelAvatar, PixelIcon } from './PixelArt';
+import { BotSpeedSelect } from './BotSpeedSelect';
+import { AvatarScene } from './AvatarScene';
+import { AvatarWardrobe } from './AvatarWardrobe';
 
 function PixelModal({
   title,
@@ -68,11 +74,13 @@ function PixelModal({
 export function CreateRoomModal({
   initialGame = 'daifugo',
   defaultNickname,
+  defaultBotSpeed,
   onClose,
   onCreate,
 }: {
   initialGame?: GameType;
   defaultNickname: string;
+  defaultBotSpeed: BotSpeed;
   onClose: () => void;
   onCreate: (opts: {
     game: GameType;
@@ -81,6 +89,7 @@ export function CreateRoomModal({
     password: string;
     allowSpectators: boolean;
     fillBots: boolean;
+    botSpeed: BotSpeed;
   }) => void;
 }) {
   const [game, setGame] = useState<GameType>(initialGame);
@@ -89,6 +98,7 @@ export function CreateRoomModal({
   const [password, setPassword] = useState('');
   const [allowSpectators, setAllowSpectators] = useState(true);
   const [fillBots, setFillBots] = useState(true);
+  const [botSpeed, setBotSpeed] = useState(defaultBotSpeed);
 
   const handleGameChange = (next: GameType) => {
     sound.play('click');
@@ -113,6 +123,7 @@ export function CreateRoomModal({
       password: password.trim(),
       allowSpectators,
       fillBots,
+      botSpeed,
     });
   };
 
@@ -122,7 +133,7 @@ export function CreateRoomModal({
         <div>
           <label className="block font-bold text-[#204264] mb-1.5">게임 종목</label>
           <div className="grid grid-cols-3 gap-2">
-            {(['daifugo', 'doudizhu', 'yacht'] as GameType[]).map((g) => (
+            {GAME_TYPES.map((g) => (
               <button
                 key={g}
                 type="button"
@@ -161,7 +172,7 @@ export function CreateRoomModal({
               id="room-max"
               value={maxPlayers}
               onChange={(e) => setMaxPlayers(Number(e.target.value))}
-              className="px-input w-full h-9 px-2 text-xs tabular-nums"
+              className="px-input px-select w-full h-9 text-xs tabular-nums"
               disabled={playerOptions.length === 1}
             >
               {playerOptions.map((n) => (
@@ -186,6 +197,8 @@ export function CreateRoomModal({
             />
           </div>
         </div>
+
+        <BotSpeedSelect value={botSpeed} onChange={setBotSpeed} />
 
         <div className="space-y-2 pt-1">
           <label className="flex items-center gap-2 text-[#1D3E60] cursor-pointer">
@@ -319,8 +332,9 @@ export function ProfileModal({
   profile,
   history,
   accountEmail,
-  hasActiveMatch = false,
+  avatarWallet,
   onSave,
+  onPurchaseAvatarItem,
   onResetStats,
   onSignOut,
   onClose,
@@ -328,8 +342,9 @@ export function ProfileModal({
   profile: UserProfile;
   history: MatchRecord[];
   accountEmail?: string | null;
-  hasActiveMatch?: boolean;
-  onSave: (nickname: string, avatar: AvatarId, bio: string) => void;
+  avatarWallet: AvatarWallet;
+  onSave: (nickname: string, avatar: AvatarId, bio: string, avatarStyle: AvatarStyle) => Promise<boolean>;
+  onPurchaseAvatarItem: (item: AvatarItemId) => Promise<void>;
   onResetStats: () => void;
   onSignOut?: () => void;
   onClose: () => void;
@@ -337,27 +352,29 @@ export function ProfileModal({
   const [nickname, setNickname] = useState(profile.nickname);
   const [avatar, setAvatar] = useState<AvatarId>(profile.avatar);
   const [bio, setBio] = useState(profile.bio);
+  const [avatarStyle, setAvatarStyle] = useState(() => sanitizeAvatarStyle(profile.avatarStyle));
+  const [savingProfile, setSavingProfile] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
-  const handleSave = (e: FormEvent) => {
+  const handleSave = async (e: FormEvent) => {
     e.preventDefault();
+    if (savingProfile) return;
     const clean = nickname.trim().slice(0, 12) || profile.nickname;
-    onSave(clean, avatar, bio.trim().slice(0, 60));
-    onClose();
+    setSavingProfile(true);
+    try {
+      if (await onSave(clean, avatar, bio.trim().slice(0, 60), avatarStyle)) onClose();
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
   return (
-    <PixelModal title="내 프로필 및 전적" onClose={onClose} widthClass="max-w-xl">
+    <PixelModal title="내 프로필 및 전적" onClose={() => { if (!savingProfile) onClose(); }} widthClass="max-w-2xl">
       <div className="space-y-4 text-xs">
         {accountEmail && onSignOut && (
           <div className="px-panel px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="font-bold text-[#153452] truncate">{accountEmail}</p>
-              <p className="text-[12px] text-[#4C6E91]">
-                {hasActiveMatch
-                  ? '로그아웃해도 진행 중인 게임은 계정에 안전하게 저장됩니다'
-                  : '프로필, 전적, 진행 중인 게임이 계정에 자동 저장됩니다'}
-              </p>
+              <OverflowText as="p" className="font-bold text-[#153452]">{accountEmail}</OverflowText>
             </div>
             <button
               type="button"
@@ -405,7 +422,7 @@ export function ProfileModal({
           </div>
 
           <div>
-            <p className="font-bold text-[#1D3E60] mb-1.5">아바타 선택</p>
+            <p className="font-bold text-[#1D3E60] mb-1.5">프로필 아이콘</p>
             <div className="grid grid-cols-6 gap-2">
               {AVATAR_LIST.map((item) => (
                 <button
@@ -429,9 +446,17 @@ export function ProfileModal({
             </div>
           </div>
 
+          <AvatarWardrobe
+            avatar={avatar}
+            style={avatarStyle}
+            wallet={avatarWallet}
+            onChange={setAvatarStyle}
+            onPurchase={onPurchaseAvatarItem}
+          />
+
           <div className="flex justify-end">
-            <button type="submit" className="px-btn-primary h-9 px-4 font-bold">
-              프로필 저장
+            <button type="submit" disabled={savingProfile} className="px-btn-primary h-9 px-4 font-bold">
+              {savingProfile ? '저장 중…' : '프로필 저장'}
             </button>
           </div>
         </form>
@@ -499,7 +524,7 @@ export function ProfileModal({
                     >
                       {rec.summary}
                     </span>
-                    <p className="text-[12px] text-[#587B9D] truncate">{rec.detail}</p>
+                    <OverflowText as="p" className="text-[12px] text-[#587B9D]">{rec.detail}</OverflowText>
                   </div>
                   <span className="text-[12px] text-[#587B9D] whitespace-nowrap shrink-0 tabular-nums">
                     {rec.playedAt}
@@ -519,20 +544,20 @@ export function UserInspectModal({
   user,
   onClose,
 }: {
-  user: { nickname: string; avatar: AvatarId; stats: PlayerStats; isMe?: boolean };
+  user: { nickname: string; avatar: AvatarId; avatarStyle?: AvatarStyle; stats: PlayerStats; isMe?: boolean };
   onClose: () => void;
 }) {
   return (
     <PixelModal title={`${user.nickname} 전적`} onClose={onClose} widthClass="max-w-lg">
       <div className="space-y-4">
         <div className="flex items-center gap-3">
-          <PixelAvatar avatar={user.avatar} className="w-14 h-14" />
+          <AvatarScene avatar={user.avatar} style={user.avatarStyle} className="w-28" />
           <div>
             <p className="font-pixel-display text-xl text-[#153452]">
               {user.nickname}
               {user.isMe ? ' (나)' : ''}
             </p>
-            <p className="text-xs text-[#4C6E91]">JOGAK 플레이어</p>
+            <p className="text-xs text-[#4C6E91]">조각 플레이어</p>
           </div>
         </div>
         <StatsSummaryGrid stats={user.stats} />
@@ -734,12 +759,28 @@ function getForfeitPenaltyText(match: MatchDoc): string {
   return '즉시 패배로 기록되며 현재 점수는 최고점에 반영되지 않습니다.';
 }
 
+export function LeaveGameModal({ busy, onClose, onLeave }: { busy: boolean; onClose: () => void; onLeave: () => void }) {
+  return (
+    <PixelModal title="로비로 나갈까요?" onClose={onClose} widthClass="max-w-sm">
+      <p className="text-sm text-[#204264]">로비에서 이 게임을 이어할 수 있습니다.</p>
+      <div className="mt-4 flex justify-end gap-2">
+        <button type="button" disabled={busy} onClick={onClose} className="px-btn h-9 px-3 text-xs font-bold">
+          계속 플레이
+        </button>
+        <button type="button" disabled={busy} onClick={onLeave} className="px-btn-gold h-9 px-4 text-xs">
+          {busy ? '저장 중…' : '로비로 나가기'}
+        </button>
+      </div>
+    </PixelModal>
+  );
+}
+
 export function GameExitModal({
   match,
   busy,
   canManageMatch,
   onContinue,
-  onPeekLobby,
+  cancelProposalsLeft,
   onProposeCancel,
   onWithdrawCancel,
   onForfeit,
@@ -748,7 +789,7 @@ export function GameExitModal({
   busy: boolean;
   canManageMatch: boolean;
   onContinue: () => void;
-  onPeekLobby: () => void;
+  cancelProposalsLeft: number;
   onProposeCancel: (reason: string) => void;
   onWithdrawCancel: () => void;
   onForfeit: () => void;
@@ -761,7 +802,7 @@ export function GameExitModal({
   const proposal = match.cancelProposal;
   const isPending = proposal?.status === 'pending';
   const isRejected = proposal?.status === 'rejected';
-  const canProposeAgain = isSolo || (match.cancelAttempts < MAX_CANCEL_ATTEMPTS && !isPending);
+  const canProposeAgain = cancelProposalsLeft > 0 && !isPending;
   const actionsDisabled = busy || !canManageMatch;
 
   return (
@@ -773,9 +814,6 @@ export function GameExitModal({
           </p>
           <p className="text-[#456B91] tabular-nums">
             {meta.name} · {describeMatchProgress(match)} · {match.seats.length}인 경기
-          </p>
-          <p className="text-[#264B70] pt-1 leading-relaxed">
-            진행 중인 경기는 계정에 자동 저장됩니다. 경기를 마치거나 취소·기권하기 전에는 다른 게임을 동시에 시작할 수 없습니다.
           </p>
           {!canManageMatch && (
             <p className="font-bold">이 창에서 게임을 이어받으면 취소하거나 기권할 수 있습니다.</p>
@@ -791,6 +829,25 @@ export function GameExitModal({
             </h3>
             <span className="text-[12px] text-[#1E6B45] font-bold">전적 미반영</span>
           </div>
+
+          {!isSolo && (
+            <div className="group relative w-fit">
+              <button
+                type="button"
+                className="text-xs text-[#385E84] underline decoration-dotted underline-offset-2"
+                aria-describedby="cancel-quota-help"
+              >
+                남은 제안 횟수 {cancelProposalsLeft} / {MAX_WEEKLY_CANCEL_PROPOSALS}
+              </button>
+              <p
+                id="cancel-quota-help"
+                role="tooltip"
+                className="pointer-events-none invisible absolute left-0 top-full z-10 mt-1 w-64 max-w-[65vw] border-2 border-[#3C658E] bg-[#EDF6FF] px-2 py-1.5 text-xs text-[#204264] group-hover:visible group-focus-within:visible"
+              >
+                계정당 첫 제안부터 7일 동안 두 번 보낼 수 있습니다. 거절하거나 철회해도 제안 횟수는 돌아오지 않습니다.
+              </p>
+            </div>
+          )}
 
           {isSolo ? (
             <>
@@ -870,10 +927,7 @@ export function GameExitModal({
                       </button>
                     ))}
                   </div>
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <span className="text-[12px] text-[#587B9D] tabular-nums">
-                      남은 제안 횟수 {MAX_CANCEL_ATTEMPTS - match.cancelAttempts} / {MAX_CANCEL_ATTEMPTS}
-                    </span>
+                  <div className="flex justify-end pt-1">
                     <button
                       type="button"
                       disabled={actionsDisabled}
@@ -886,7 +940,7 @@ export function GameExitModal({
                 </div>
               ) : (
                 <p className="text-[#587B9D]">
-                  이 경기에서 사용할 수 있는 취소 제안 횟수를 모두 사용했습니다.
+                  이번 7일 동안 사용할 수 있는 취소 제안 횟수를 모두 사용했습니다.
                 </p>
               )}
             </>
@@ -940,18 +994,7 @@ export function GameExitModal({
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#C4DEF6]">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              sound.play('click');
-              onPeekLobby();
-            }}
-            className="px-btn h-9 px-3 font-bold"
-          >
-            로비 잠시 보기 (게임 유지)
-          </button>
+        <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#C4DEF6]">
           <button
             type="button"
             disabled={busy}

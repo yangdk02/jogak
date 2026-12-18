@@ -1,3 +1,5 @@
+import { AvatarScene } from '../AvatarScene';
+import { OverflowText } from '../OverflowText';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALL_CATEGORIES,
@@ -17,7 +19,7 @@ import { BOT_DELAY_MS, RoomSeat, UserSettings, YachtResultPayload } from '../../
 import { sanitizeYachtState, SerializedYachtState } from '../../types/match';
 import { useTurnAlert } from '../../hooks/useTurnAlert';
 import { sound } from '../../utils/sound';
-import { MonaEmoji, PixelAvatar, PixelIcon } from '../PixelArt';
+import { MonaEmoji, PixelIcon } from '../PixelArt';
 import { PixelDice } from '../PixelDice';
 
 interface YachtGameProps {
@@ -111,7 +113,7 @@ export function YachtGame({
   onSystemLog,
   onBackToWaiting,
 }: YachtGameProps) {
-  const players = seats.slice(0, 4);
+  const players = seats;
   const myIndex = useMemo(() => (isSpectator ? -1 : players.findIndex((s) => s.isMe)), [players, isSpectator]);
   const [state, setState] = useState<YachtState>(() =>
     initialState ? hydrateYacht(initialState) : createInitialYacht(1, players.length)
@@ -414,7 +416,7 @@ export function YachtGame({
     (state.hasRolled && selectedCount === 0);
 
   return (
-    <div className="relative grid grid-cols-1 xl:grid-cols-[1fr_1.1fr] gap-3 h-full min-h-0">
+    <div className="relative grid grid-cols-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] gap-3 h-full min-h-0">
       {/* Left: Dice Tray */}
       <section className={`border-2 border-[#23476C] ${feltClass} shadow-[inset_2px_2px_0_rgba(255,255,255,0.22),inset_-2px_-2px_0_rgba(0,0,0,0.25)] p-4 flex flex-col justify-between gap-4 relative overflow-hidden`}>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white pb-2 border-b border-white/20">
@@ -430,7 +432,7 @@ export function YachtGame({
 
         {/* Active Player Banner */}
         <div className="flex items-center justify-center gap-2.5 text-white">
-          <PixelAvatar avatar={players[state.turnIndex].avatar} className="w-10 h-10" />
+          <AvatarScene avatar={players[state.turnIndex].avatar} style={players[state.turnIndex].avatarStyle} mode="portrait" className="w-10 h-10" />
           <div>
             <p className="text-sm font-bold">
               {players[state.turnIndex].nickname}
@@ -443,8 +445,8 @@ export function YachtGame({
         </div>
 
         {/* 5 3D Rolling Dice */}
-        <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 pt-10 pb-4">
-          {state.dice.map((val, idx) => (
+        <div className="flex min-h-24 flex-wrap items-center justify-center gap-2 sm:gap-3 pt-10 pb-4">
+          {state.hasRolled && state.dice.map((val, idx) => (
             <PixelDice
               key={idx}
               index={idx}
@@ -541,10 +543,14 @@ export function YachtGame({
         </header>
 
         <div className="flex-1 overflow-auto px-scroll">
-          <table className="w-full border-collapse text-xs">
+          <table className="w-full table-fixed border-collapse text-xs" style={{ minWidth: 112 + players.length * 64 }}>
+            <colgroup>
+              <col className="w-28" />
+              {players.map((seat) => <col key={seat.id} />)}
+            </colgroup>
             <thead className="sticky top-0 bg-[#E6F3FE] border-b-2 border-[#8BB5DC]">
               <tr>
-                <th className="py-2 pl-2.5 pr-2 text-left text-[#22466A] border-r border-[#B9D7F2] w-40">
+                <th className="py-2 pl-2.5 pr-2 text-left text-[#22466A] border-r border-[#B9D7F2]">
                   항목
                 </th>
                 {players.map((seat, idx) => (
@@ -557,10 +563,10 @@ export function YachtGame({
                     }`}
                   >
                     <div className="flex flex-col items-center gap-1">
-                      <PixelAvatar avatar={seat.avatar} className="w-5 h-5" />
-                      <span className="truncate max-w-[72px] text-[12px]">
+                      <AvatarScene avatar={seat.avatar} style={seat.avatarStyle} mode="portrait" className="w-5 h-5" />
+                      <OverflowText className="max-w-full text-[12px] [&>span]:mx-auto">
                         {seat.nickname}
-                      </span>
+                      </OverflowText>
                     </div>
                   </th>
                 ))}
@@ -628,7 +634,7 @@ export function YachtGame({
                   >
                     <div className="flex items-center gap-2">
                       <span className="w-5 font-bold tabular-nums">{rIdx + 1}</span>
-                      <PixelAvatar avatar={row.seat.avatar} className="w-6 h-6" />
+                      <AvatarScene avatar={row.seat.avatar} style={row.seat.avatarStyle} mode="portrait" className="w-6 h-6" />
                       <span>
                         {row.seat.nickname}
                         {row.seat.isMe ? ' (나)' : ''}
