@@ -21,6 +21,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import fs from 'fs';
+import { createInitialGameState } from './src/types/match';
 
 const PROJECT_ID = 'jogak-rules-test';
 
@@ -63,7 +64,7 @@ const makeMatch = (matchId: string, ownerId: string) => ({
   controllerId: 'tab-1',
   revision: 0,
   seats: [{ id: ownerId, nickname: '하늘조각', avatar: 'cat', isBot: false, isHost: true, isReady: true }],
-  gameState: { round: 1 },
+  gameState: createInitialGameState('yacht', 1),
   cancelProposal: null,
   cancelAttempts: 0,
   createdAt: serverTimestamp(),
@@ -77,6 +78,7 @@ export async function runDirtyDozenSuite() {
     projectId: PROJECT_ID,
     firestore: { rules: fs.readFileSync('firestore.rules', 'utf8') },
   });
+  await testEnv.clearFirestore();
 
   const anon = testEnv.unauthenticatedContext().firestore();
   const unverified = testEnv.authenticatedContext('alice', { email: 'a@example.com', email_verified: false }).firestore();
@@ -114,6 +116,20 @@ export async function runDirtyDozenSuite() {
 
   // 8. Lock bypass without concluding match
   await assertFails(updateDoc(doc(alice, 'users', 'alice'), { activeMatchId: null, updatedAt: serverTimestamp() }));
+
+  const matchRef = doc(alice, 'matches', 'm-1');
+  const nextTurn = { ...createInitialGameState('yacht', 1), rollsLeft: 2 };
+  await assertFails(updateDoc(doc(bob, 'matches', 'm-1'), { controllerId: 'tab-2', updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(matchRef, { controllerId: 'tab-2', updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(matchRef, {
+    gameState: nextTurn, revision: 1, updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(matchRef, {
+    controllerId: 'tab-1', gameState: { ...nextTurn, rollsLeft: 1 }, revision: 2, updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(matchRef, {
+    gameState: nextTurn, revision: 0, updatedAt: serverTimestamp(),
+  }));
 
   // Conclude match atomically
   const endBatch = writeBatch(alice);

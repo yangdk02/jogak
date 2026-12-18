@@ -291,31 +291,46 @@ export async function startMatchTransaction(params: {
 export async function saveMatchState(
   matchId: string,
   gameState: SerializedGameState,
-  revision: number,
+  expectedRevision: number,
   controllerId: string
-): Promise<void> {
+): Promise<number | null> {
+  const matchRef = doc(db, 'matches', matchId);
   try {
-    await updateDoc(doc(db, 'matches', matchId), {
-      gameState,
-      revision: clampInt(revision, 0, 1000000),
-      controllerId,
-      updatedAt: serverTimestamp(),
+    return await runTransaction(db, async (tx) => {
+      const snapshot = await tx.get(matchRef);
+      const match = snapshot.data() as MatchDoc | undefined;
+      if (
+        !match || match.status !== 'playing' ||
+        match.controllerId !== controllerId || match.revision !== expectedRevision
+      ) return null;
+
+      const revision = clampInt(match.revision + 1, 0, 1000000);
+      tx.update(matchRef, { gameState, revision, updatedAt: serverTimestamp() });
+      return revision;
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `matches/${matchId}`);
   }
 }
 
-export async function claimMatchControl(matchId: string, controllerId: string): Promise<void> {
+export async function claimMatchControl(matchId: string, controllerId: string): Promise<boolean> {
+  const matchRef = doc(db, 'matches', matchId);
   try {
-    await updateDoc(doc(db, 'matches', matchId), {
-      controllerId,
-      updatedAt: serverTimestamp(),
+    return await runTransaction(db, async (tx) => {
+      const snapshot = await tx.get(matchRef);
+      const match = snapshot.data() as MatchDoc | undefined;
+      if (!match || match.status !== 'playing') return false;
+      if (match.controllerId !== controllerId) {
+        tx.update(matchRef, { controllerId, updatedAt: serverTimestamp() });
+      }
+      return true;
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `matches/${matchId}`);
   }
 }
+
+export class MatchControlLostError extends Error {}
 
 export async function updateCancelProposal(
   matchId: string,
@@ -323,22 +338,30 @@ export async function updateCancelProposal(
   cancelAttempts: number,
   controllerId: string
 ): Promise<void> {
+  const matchRef = doc(db, 'matches', matchId);
   try {
-    await updateDoc(doc(db, 'matches', matchId), {
-      cancelProposal: cancelProposal
-        ? {
-            proposedBy: cancelProposal.proposedBy,
-            reason: cancelProposal.reason.slice(0, 80),
-            votes: { ...cancelProposal.votes },
-            status: cancelProposal.status,
-            rejectedBy: cancelProposal.rejectedBy ? cancelProposal.rejectedBy.slice(0, 24) : null,
-          }
-        : null,
-      cancelAttempts: clampInt(cancelAttempts, 0, 5),
-      controllerId,
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const snapshot = await tx.get(matchRef);
+      const match = snapshot.data() as MatchDoc | undefined;
+      if (!match || match.status !== 'playing' || match.controllerId !== controllerId) {
+        throw new MatchControlLostError();
+      }
+      tx.update(matchRef, {
+        cancelProposal: cancelProposal
+          ? {
+              proposedBy: cancelProposal.proposedBy,
+              reason: cancelProposal.reason.slice(0, 80),
+              votes: { ...cancelProposal.votes },
+              status: cancelProposal.status,
+              rejectedBy: cancelProposal.rejectedBy ? cancelProposal.rejectedBy.slice(0, 24) : null,
+            }
+          : null,
+        cancelAttempts: clampInt(cancelAttempts, 0, 5),
+        updatedAt: serverTimestamp(),
+      });
     });
   } catch (error) {
+    if (error instanceof MatchControlLostError) throw error;
     handleFirestoreError(error, OperationType.UPDATE, `matches/${matchId}`);
   }
 }
@@ -390,6 +413,9 @@ export async function concludeMatchTransaction(params: {
       const matchData = matchSnap.data() as MatchDoc;
       if (matchData.status !== 'playing') {
         return { alreadyConcluded: true };
+      }
+      if (matchData.controllerId !== controllerId || userSnap.data().activeMatchId !== matchId) {
+        throw new MatchControlLostError();
       }
 
       const matchPatch: Record<string, unknown> = {
@@ -456,6 +482,7 @@ export async function concludeMatchTransaction(params: {
       return { alreadyConcluded: false, recordId };
     });
   } catch (error) {
+    if (error instanceof MatchControlLostError) throw error;
     handleFirestoreError(error, OperationType.UPDATE, `matches/${matchId}`);
   }
 }

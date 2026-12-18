@@ -203,6 +203,7 @@ export function YachtGame({
   const toggleSelect = (idx: number) => {
     if (!canSelectDice) return;
     sound.play('diceLock');
+    pendingEmitRef.current ??= { urgent: false };
     setState((prev) => ({
       ...prev,
       selectedToRoll: prev.selectedToRoll.map((sel, i) => (i === idx ? !sel : sel)),
@@ -212,6 +213,7 @@ export function YachtGame({
   const selectAllDice = (value: boolean) => {
     if (!canSelectDice) return;
     sound.play('click');
+    pendingEmitRef.current ??= { urgent: false };
     setState((prev) => ({
       ...prev,
       selectedToRoll: value ? [...ALL_TRUE] : [...ALL_FALSE],

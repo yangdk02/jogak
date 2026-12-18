@@ -217,33 +217,73 @@ service cloud.firestore {
       );
     }
 
-    function isValidMatch(data, matchId) {
-      return data is map
-        && data.keys().hasAll(['matchId', 'ownerId', 'roomCode', 'roomTitle', 'game', 'maxPlayers', 'status', 'endReason', 'controllerId', 'revision', 'seats', 'gameState', 'cancelProposal', 'cancelAttempts', 'createdAt', 'updatedAt'])
+    function isValidControllerId(controllerId) {
+      return controllerId is string && controllerId.size() >= 1 && controllerId.size() <= 64
+        && controllerId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidNewMatch(matchId) {
+      let data = request.resource.data;
+      let user = /databases/$(database)/documents/users/$(request.auth.uid);
+      return data.size() == 16
         && data.keys().hasOnly(['matchId', 'ownerId', 'roomCode', 'roomTitle', 'game', 'maxPlayers', 'status', 'endReason', 'controllerId', 'revision', 'seats', 'gameState', 'cancelProposal', 'cancelAttempts', 'createdAt', 'updatedAt'])
-        && isValidId(data.matchId) && data.matchId == matchId
-        && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.matchId == matchId && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.status == 'playing' && data.endReason == null
+        && data.revision is int && data.revision == 0
+        && data.cancelAttempts is int && data.cancelAttempts == 0 && data.cancelProposal == null
+        && data.createdAt == request.time && data.updatedAt == request.time
         && data.roomCode is string && data.roomCode.size() >= 1 && data.roomCode.size() <= 12
         && data.roomTitle is string && data.roomTitle.size() >= 1 && data.roomTitle.size() <= 40
-        && isValidGame(data.game)
         && data.maxPlayers is int && data.maxPlayers >= 1 && data.maxPlayers <= 6
-        && data.status is string && data.status.size() <= 16
-        && data.status in ['playing', 'finished', 'forfeited', 'cancelled']
-        && (data.endReason == null || (data.endReason is string && data.endReason.size() >= 1 && data.endReason.size() <= 32 && data.endReason in ['completed', 'forfeit', 'mutual_cancel', 'solo_cancel']))
-        && data.controllerId is string && data.controllerId.size() >= 1 && data.controllerId.size() <= 64 && data.controllerId.matches('^[a-zA-Z0-9_\\-]+$')
-        && isNonNegInt(data.revision, 1000000)
+        && isValidControllerId(data.controllerId)
         && data.seats is list && data.seats.size() >= 1 && data.seats.size() <= 6 && isValidSeat(data.seats[0])
-        && isValidGameState(data.game, data.gameState)
-        && isValidCancelProposal(data.cancelProposal)
-        && isNonNegInt(data.cancelAttempts, 5)
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && get(user).data.activeMatchId == null
+        && getAfter(user).data.activeMatchId == matchId
+        && isValidGameState(data.game, data.gameState);
     }
 
     function isValidTerminalPair(status, reason) {
       return (status == 'finished' && reason == 'completed')
         || (status == 'forfeited' && reason == 'forfeit')
         || (status == 'cancelled' && reason in ['mutual_cancel', 'solo_cancel']);
+    }
+
+    function isValidMatchUpdate(matchId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let changed = after.diff(before).affectedKeys();
+      return before.ownerId == request.auth.uid
+        && before.status == 'playing'
+        && after.updatedAt == request.time
+        && (
+          // Taking over a match validates only the fields sent by the new controller.
+          (changed.hasOnly(['controllerId', 'updatedAt']) && isValidControllerId(after.controllerId))
+          || (
+            after.controllerId == before.controllerId
+            && (
+              (
+                changed.hasOnly(['gameState', 'revision', 'updatedAt'])
+                && isNonNegInt(after.revision, 1000000) && after.revision >= before.revision
+                && isValidGameState(before.game, after.gameState)
+              )
+              || (
+                changed.hasOnly(['cancelProposal', 'cancelAttempts', 'updatedAt'])
+                && isNonNegInt(after.cancelAttempts, 5) && after.cancelAttempts >= before.cancelAttempts
+                && isValidCancelProposal(after.cancelProposal)
+              )
+              || (
+                changed.hasOnly(['status', 'endReason', 'gameState', 'cancelProposal', 'cancelAttempts', 'revision', 'updatedAt'])
+                && isValidTerminalPair(after.status, after.endReason)
+                && isNonNegInt(after.revision, 1000000) && after.revision >= before.revision
+                && isNonNegInt(after.cancelAttempts, 5) && after.cancelAttempts >= before.cancelAttempts
+                && (!changed.hasAny(['gameState']) || isValidGameState(before.game, after.gameState))
+                && (!changed.hasAny(['cancelProposal']) || isValidCancelProposal(after.cancelProposal))
+                && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeMatchId == matchId
+                && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeMatchId == null
+              )
+            )
+          )
+        );
     }
 
     function isValidLeaderboard(data, userId) {
@@ -258,6 +298,38 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isPlayingMatchOwnedAfterWrite(matchId) {
+      let matchData = getAfter(/databases/$(database)/documents/matches/$(matchId)).data;
+      return matchData.status == 'playing' && matchData.ownerId == request.auth.uid;
+    }
+
+    function isValidUserUpdate() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let changed = after.diff(before).affectedKeys();
+      return after.updatedAt == request.time && (
+        (
+          changed.hasOnly(['nickname', 'avatar', 'bio', 'settings', 'updatedAt'])
+          && (!changed.hasAny(['nickname']) || (after.nickname is string && after.nickname.size() >= 1 && after.nickname.size() <= 12))
+          && (!changed.hasAny(['avatar']) || isValidAvatar(after.avatar))
+          && (!changed.hasAny(['bio']) || (after.bio is string && after.bio.size() <= 60))
+          && (!changed.hasAny(['settings']) || isValidSettings(after.settings))
+        )
+        || (changed.hasOnly(['stats', 'updatedAt']) && isValidStats(after.stats))
+        || (
+          changed.hasOnly(['activeMatchId', 'updatedAt'])
+          && before.activeMatchId == null && isValidId(after.activeMatchId)
+          && isPlayingMatchOwnedAfterWrite(after.activeMatchId)
+        )
+        || (
+          changed.hasOnly(['activeMatchId', 'stats', 'updatedAt'])
+          && isValidId(before.activeMatchId) && after.activeMatchId == null
+          && getAfter(/databases/$(database)/documents/matches/$(before.activeMatchId)).data.status in ['finished', 'forfeited', 'cancelled']
+          && (!changed.hasAny(['stats']) || isValidStats(after.stats))
+        )
+      );
+    }
+
     // --- Collection Rules ---
 
     match /users/{userId} {
@@ -269,37 +341,7 @@ service cloud.firestore {
         && incoming().activeMatchId == null
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isOwner(userId)
-        && isValidId(userId)
-        && isValidUserAccount(incoming(), userId)
-        && incoming().uid == existing().uid
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && (
-          // Action: Update profile and/or settings
-          incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'avatar', 'bio', 'settings', 'updatedAt'])
-          ||
-          // Action: Reset statistics
-          incoming().diff(existing()).affectedKeys().hasOnly(['stats', 'updatedAt'])
-          ||
-          // Action: Atomically claim activeMatchId when starting a match
-          (
-            existing().activeMatchId == null
-            && incoming().activeMatchId is string
-            && isValidId(incoming().activeMatchId)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['activeMatchId', 'updatedAt'])
-            && getAfter(/databases/$(database)/documents/matches/$(incoming().activeMatchId)).data.ownerId == request.auth.uid
-            && getAfter(/databases/$(database)/documents/matches/$(incoming().activeMatchId)).data.status == 'playing'
-          )
-          ||
-          // Action: Atomically release activeMatchId when concluding the active match
-          (
-            existing().activeMatchId is string
-            && incoming().activeMatchId == null
-            && incoming().diff(existing()).affectedKeys().hasOnly(['activeMatchId', 'stats', 'updatedAt'])
-            && getAfter(/databases/$(database)/documents/matches/$(existing().activeMatchId)).data.status in ['finished', 'forfeited', 'cancelled']
-          )
-        );
+      allow update: if isOwner(userId) && isValidId(userId) && isValidUserUpdate();
       allow delete: if false;
 
       match /history/{recordId} {
@@ -320,62 +362,8 @@ service cloud.firestore {
     match /matches/{matchId} {
       allow get: if isVerifiedUser() && isValidId(matchId) && existing().ownerId == request.auth.uid;
       allow list: if false;
-      allow create: if isVerifiedUser()
-        && isValidId(matchId)
-        && isValidMatch(incoming(), matchId)
-        && incoming().status == 'playing'
-        && incoming().endReason == null
-        && incoming().cancelProposal == null
-        && incoming().cancelAttempts == 0
-        && incoming().revision == 0
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeMatchId == null
-        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeMatchId == matchId;
-      allow update: if isVerifiedUser()
-        && isValidId(matchId)
-        && isValidMatch(incoming(), matchId)
-        && existing().ownerId == request.auth.uid
-        && existing().status == 'playing'
-        && incoming().matchId == existing().matchId
-        && incoming().ownerId == existing().ownerId
-        && incoming().game == existing().game
-        && incoming().roomCode == existing().roomCode
-        && incoming().roomTitle == existing().roomTitle
-        && incoming().maxPlayers == existing().maxPlayers
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && !incoming().diff(existing()).affectedKeys().hasAny(['seats'])
-        && (
-          // Action: Save live game state
-          (
-            incoming().status == 'playing'
-            && incoming().revision >= existing().revision
-            && incoming().diff(existing()).affectedKeys().hasOnly(['gameState', 'revision', 'controllerId', 'updatedAt'])
-          )
-          ||
-          // Action: Claim controlling browser tab/device
-          (
-            incoming().status == 'playing'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['controllerId', 'updatedAt'])
-          )
-          ||
-          // Action: Propose, vote on, or withdraw cancellation
-          (
-            incoming().status == 'playing'
-            && incoming().cancelAttempts >= existing().cancelAttempts
-            && incoming().diff(existing()).affectedKeys().hasOnly(['cancelProposal', 'cancelAttempts', 'controllerId', 'updatedAt'])
-          )
-          ||
-          // Action: Conclude match (finish, forfeit, or cancel) and atomically release activeMatchId
-          (
-            isValidTerminalPair(incoming().status, incoming().endReason)
-            && incoming().revision >= existing().revision
-            && incoming().cancelAttempts >= existing().cancelAttempts
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endReason', 'gameState', 'cancelProposal', 'cancelAttempts', 'revision', 'controllerId', 'updatedAt'])
-            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeMatchId == null
-          )
-        );
+      allow create: if isVerifiedUser() && isValidId(matchId) && isValidNewMatch(matchId);
+      allow update: if isVerifiedUser() && isValidId(matchId) && isValidMatchUpdate(matchId);
       allow delete: if false;
     }
 

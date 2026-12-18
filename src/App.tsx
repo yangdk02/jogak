@@ -42,6 +42,7 @@ import {
 import { auth, db, googleProvider, handleFirestoreError, isQuotaError, OperationType } from './firebase';
 import {
   claimMatchControl,
+  MatchControlLostError,
   concludeMatchTransaction,
   ensureUserAccount,
   fetchLeaderboard,
@@ -127,7 +128,8 @@ export default function App() {
   // Active persisted match (single-game lock per account)
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
   const [activeMatch, setActiveMatch] = useState<MatchDoc | null>(null);
-  const [viewingActiveMatch, setViewingActiveMatch] = useState(false);
+  const [viewedMatchId, setViewedMatchId] = useState<string | null>(null);
+  const viewingActiveMatch = viewedMatchId !== null && viewedMatchId === activeMatchId;
   const [completedView, setCompletedView] = useState<{ match: MatchDoc; seats: RoomSeat[] } | null>(null);
   const [remoteSyncState, setRemoteSyncState] = useState<SerializedGameState | null>(null);
   const [remoteSyncKey, setRemoteSyncKey] = useState(0);
@@ -168,12 +170,13 @@ export default function App() {
   const settingsTimerRef = useRef<number | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const pendingSaveRef = useRef<{ matchId: string; state: SerializedGameState } | null>(null);
+  const inFlightSaveRef = useRef<Promise<boolean> | null>(null);
   const activeMatchRef = useRef<MatchDoc | null>(null);
   const profileRef = useRef<UserProfile>(profile);
   const claimedMatchRef = useRef<string | null>(null);
   const localRevisionRef = useRef<number>(0);
   const concludingMatchIdRef = useRef<string | null>(null);
-  const userPeekedLobbyRef = useRef<boolean>(false);
+  const receivedInitialAccountRef = useRef(false);
   const startingMatchRef = useRef<boolean>(false);
   const nextRoomCodeRef = useRef(107);
 
@@ -196,6 +199,16 @@ export default function App() {
     [showToast]
   );
 
+  const showMatchActionError = useCallback((error: unknown, message: string) => {
+    if (error instanceof MatchControlLostError) {
+      showToast('다른 창에서 게임을 이어받았거나 경기가 종료되었습니다.');
+    } else if (isQuotaError(error)) {
+      showToast('오늘의 데이터베이스 사용량 한도에 도달했습니다.');
+    } else {
+      showToast(message);
+    }
+  }, [showToast]);
+
   // Cleanup timers on unmount
   useEffect(() => {
     return () => {
@@ -214,7 +227,7 @@ export default function App() {
         pendingSaveRef.current = null;
         claimedMatchRef.current = null;
         concludingMatchIdRef.current = null;
-        userPeekedLobbyRef.current = false;
+        receivedInitialAccountRef.current = false;
         localRevisionRef.current = 0;
         setFbUser(null);
         setAccountReady(false);
@@ -224,7 +237,7 @@ export default function App() {
         setRemoteLeaderboard([]);
         setActiveMatchId(null);
         setActiveMatch(null);
-        setViewingActiveMatch(false);
+        setViewedMatchId(null);
         setCompletedView(null);
         setActiveRoomId(null);
         setExitModalOpen(false);
@@ -272,7 +285,12 @@ export default function App() {
             });
             setSettings(cleanSettings);
             sound.configure(cleanSettings.sfxEnabled, cleanSettings.sfxVolume);
-            setActiveMatchId(data.activeMatchId ?? null);
+            const matchId = data.activeMatchId ?? null;
+            setActiveMatchId(matchId);
+            if (!receivedInitialAccountRef.current) {
+              receivedInitialAccountRef.current = true;
+              setViewedMatchId(matchId);
+            }
           },
           (error) => {
             try {
@@ -312,29 +330,47 @@ export default function App() {
     pendingSaveRef.current = null;
   }, []);
 
-  const flushPendingSave = useCallback(async () => {
+  const flushPendingSave = useCallback(async (): Promise<boolean> => {
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
+    while (inFlightSaveRef.current) {
+      if (!(await inFlightSaveRef.current)) return false;
+    }
     const pending = pendingSaveRef.current;
     pendingSaveRef.current = null;
-    if (!pending) return;
-    if (concludingMatchIdRef.current === pending.matchId) return;
+    if (!pending || concludingMatchIdRef.current === pending.matchId) return true;
     const current = activeMatchRef.current;
-    if (!current || current.matchId !== pending.matchId || current.status !== 'playing') return;
-    if (current.controllerId !== tabIdRef.current) return;
+    if (!current || current.matchId !== pending.matchId || current.status !== 'playing') return true;
+    if (current.controllerId !== tabIdRef.current) return true;
 
-    localRevisionRef.current = Math.max(localRevisionRef.current, current.revision) + 1;
-    const nextRev = localRevisionRef.current;
-    try {
-      await saveMatchState(pending.matchId, pending.state, nextRev, tabIdRef.current);
-    } catch (err) {
-      if (concludingMatchIdRef.current === pending.matchId) return;
-      if (activeMatchRef.current?.status !== 'playing') return;
-      surfaceAsyncError(err);
-    }
-  }, [surfaceAsyncError]);
+    const expectedRevision = Math.max(localRevisionRef.current, current.revision);
+    inFlightSaveRef.current = saveMatchState(pending.matchId, pending.state, expectedRevision, tabIdRef.current)
+      .then((revision) => {
+        if (activeMatchRef.current?.matchId !== pending.matchId) return true;
+        if (revision === null) {
+          cancelPendingSave();
+        } else {
+          localRevisionRef.current = Math.max(localRevisionRef.current, revision);
+        }
+        return true;
+      })
+      .catch((error) => {
+        const latest = activeMatchRef.current;
+        if (
+          latest?.matchId !== pending.matchId || latest.status !== 'playing' ||
+          latest.controllerId !== tabIdRef.current || concludingMatchIdRef.current === pending.matchId
+        ) return true;
+        pendingSaveRef.current ??= pending;
+        showMatchActionError(error, '게임을 저장하지 못했습니다. 연결 상태를 확인하고 다시 시도해 주세요.');
+        return false;
+      })
+      .finally(() => {
+        inFlightSaveRef.current = null;
+      });
+    return inFlightSaveRef.current;
+  }, [cancelPendingSave, showMatchActionError]);
 
   // Flush on tab hide / warn on unload only if an unsaved move is still pending
   useEffect(() => {
@@ -344,7 +380,7 @@ export default function App() {
       }
     };
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (pendingSaveRef.current) {
+      if (pendingSaveRef.current || inFlightSaveRef.current) {
         void flushPendingSave();
         e.preventDefault();
       }
@@ -364,7 +400,6 @@ export default function App() {
       claimedMatchRef.current = null;
       localRevisionRef.current = 0;
       setActiveMatch(null);
-      setViewingActiveMatch(false);
       setExitModalOpen(false);
       setRemoteSyncState(null);
       return;
@@ -373,12 +408,16 @@ export default function App() {
     const matchPath = `matches/${activeMatchId}`;
     const unsub = onSnapshot(
       doc(db, 'matches', activeMatchId),
+      { includeMetadataChanges: true },
       (snap) => {
+        if (snap.metadata.hasPendingWrites) return;
         if (!snap.exists()) {
           setActiveMatch(null);
           return;
         }
         const data = snap.data() as MatchDoc;
+        const previous = activeMatchRef.current;
+        activeMatchRef.current = data;
         setActiveMatch(data);
         if (data.status !== 'playing') {
           cancelPendingSave();
@@ -389,25 +428,18 @@ export default function App() {
           localRevisionRef.current = data.revision;
           setRemoteSyncState(null);
           setDismissedRejectFor(-1);
-          if (!userPeekedLobbyRef.current) {
-            setCompletedView(null);
-            setActiveRoomId(null);
-            setViewingActiveMatch(true);
-          }
           return;
         }
 
-        // Another tab/device took control and persisted a newer state
+        const controllerChanged = previous?.matchId === data.matchId && previous.controllerId !== data.controllerId;
         if (data.controllerId !== tabIdRef.current) {
           cancelPendingSave();
-          if (data.revision > localRevisionRef.current) {
-            localRevisionRef.current = data.revision;
-            setRemoteSyncState(data.gameState);
-            setRemoteSyncKey((k) => k + 1);
-          }
-        } else if (data.revision > localRevisionRef.current) {
-          localRevisionRef.current = data.revision;
         }
+        if (controllerChanged || (data.controllerId !== tabIdRef.current && data.revision > localRevisionRef.current)) {
+          setRemoteSyncState(data.gameState);
+          setRemoteSyncKey((k) => k + 1);
+        }
+        localRevisionRef.current = Math.max(localRevisionRef.current, data.revision);
       },
       (error) => {
         try {
@@ -432,17 +464,16 @@ export default function App() {
     claimedMatchRef.current = currentMatchId;
     if (currentMatchController !== tabIdRef.current) {
       claimMatchControl(currentMatchId, tabIdRef.current).catch((err) => {
-        if (activeMatchRef.current?.status !== 'playing') return;
-        surfaceAsyncError(err);
+        if (activeMatchRef.current?.matchId !== currentMatchId || activeMatchRef.current.status !== 'playing') return;
+        showMatchActionError(err, '게임을 이어받지 못했습니다. 다시 시도해 주세요.');
       });
     }
-  }, [uid, currentMatchId, currentMatchStatus, currentMatchController, viewingActiveMatch, surfaceAsyncError]);
+  }, [uid, currentMatchId, currentMatchStatus, currentMatchController, viewingActiveMatch, showMatchActionError]);
 
   const isControlledElsewhere = Boolean(
     activeMatch &&
       activeMatch.status === 'playing' &&
       viewingActiveMatch &&
-      claimedMatchRef.current === activeMatch.matchId &&
       activeMatch.controllerId !== tabIdRef.current
   );
 
@@ -450,15 +481,13 @@ export default function App() {
     if (!activeMatch || activeMatch.status !== 'playing') return;
     sound.play('click');
     try {
-      localRevisionRef.current = activeMatch.revision;
-      setRemoteSyncState(activeMatch.gameState);
-      setRemoteSyncKey((k) => k + 1);
-      await claimMatchControl(activeMatch.matchId, tabIdRef.current);
-      showToast('이 창에서 게임을 이어받았습니다.');
+      if (await claimMatchControl(activeMatch.matchId, tabIdRef.current)) {
+        showToast('이 창에서 게임을 이어받았습니다.');
+      }
     } catch (err) {
-      surfaceAsyncError(err);
+      showMatchActionError(err, '게임을 이어받지 못했습니다. 다시 시도해 주세요.');
     }
-  }, [activeMatch, showToast, surfaceAsyncError]);
+  }, [activeMatch, showToast, showMatchActionError]);
 
   // Chat helper
   const appendSystemMessage = useCallback((channel: string, text: string) => {
@@ -600,8 +629,10 @@ export default function App() {
           );
         }
       } catch (err) {
-        if (activeMatchRef.current?.status !== 'playing') return;
-        surfaceAsyncError(err);
+        if (concludingMatchIdRef.current === latest.matchId) concludingMatchIdRef.current = null;
+        if (activeMatchRef.current?.status === 'playing') {
+          showMatchActionError(err, '취소 제안을 처리하지 못했습니다. 다시 시도해 주세요.');
+        }
       }
     }, 650);
 
@@ -614,7 +645,7 @@ export default function App() {
     appendSystemMessage,
     cancelPendingSave,
     showToast,
-    surfaceAsyncError,
+    showMatchActionError,
   ]);
 
   // Auth actions
@@ -639,7 +670,7 @@ export default function App() {
   }, []);
 
   const handleSignOut = useCallback(async () => {
-    await flushPendingSave();
+    if (!(await flushPendingSave())) return;
     setProfileOpen(false);
     await signOut(auth);
     showToast('로그아웃되었습니다.');
@@ -671,7 +702,9 @@ export default function App() {
     [rooms, activeRoomId]
   );
 
-  const isInPersistedMatch = Boolean(viewingActiveMatch && activeMatch && activeMatch.status === 'playing');
+  const isInPersistedMatch = Boolean(
+    viewingActiveMatch && activeMatch?.matchId === activeMatchId && activeMatch.status === 'playing'
+  );
   const persistedSeats = useMemo(
     () => (activeMatch && uid ? hydrateSeats(activeMatch.seats, uid) : []),
     [activeMatch, uid]
@@ -832,14 +865,14 @@ export default function App() {
           controllerId: tabIdRef.current,
         });
         if ('lockedMatchId' in res) {
-          userPeekedLobbyRef.current = false;
+          setCompletedView(null);
+          setActiveRoomId(null);
           setActiveMatchId(res.lockedMatchId);
-          setViewingActiveMatch(true);
+          setViewedMatchId(res.lockedMatchId);
           showToast('이미 진행 중인 게임이 있어 해당 경기로 이동했습니다.');
           return false;
         }
         sound.play('join');
-        userPeekedLobbyRef.current = false;
         claimedMatchRef.current = res.match.matchId;
         localRevisionRef.current = 0;
         concludingMatchIdRef.current = null;
@@ -849,7 +882,7 @@ export default function App() {
         setDismissedRejectFor(-1);
         setActiveMatch(res.match);
         setActiveMatchId(res.match.matchId);
-        setViewingActiveMatch(true);
+        setViewedMatchId(res.match.matchId);
         appendSystemMessage(
           res.match.matchId,
           `${GAME_META[params.game].name} 경기가 시작되었습니다. 상태는 계정에 자동 저장됩니다.`
@@ -1259,10 +1292,16 @@ export default function App() {
         }
         showToast(toastMsg);
       } catch (err) {
-        surfaceAsyncError(err);
+        concludingMatchIdRef.current = null;
+        if (err instanceof MatchControlLostError) {
+          setCompletedView(null);
+          showMatchActionError(err, '경기 결과를 저장하지 못했습니다.');
+        } else {
+          surfaceAsyncError(err);
+        }
       }
     },
-    [uid, cancelPendingSave, showToast, surfaceAsyncError]
+    [uid, cancelPendingSave, showToast, showMatchActionError, surfaceAsyncError]
   );
 
   // Stat Recording Callbacks
@@ -1364,26 +1403,30 @@ export default function App() {
 
   // Cancel proposal & forfeit handlers
   const handlePeekLobby = useCallback(async () => {
-    await flushPendingSave();
-    userPeekedLobbyRef.current = true;
-    setExitModalOpen(false);
-    setViewingActiveMatch(false);
-    setMobileChatOpen(false);
-    showToast('게임이 계정에 저장된 상태로 로비를 봅니다.');
+    setExitBusy(true);
+    try {
+      if (!(await flushPendingSave())) return;
+      setExitModalOpen(false);
+      setViewedMatchId(null);
+      setMobileChatOpen(false);
+      setActiveTab('lobby');
+      showToast('게임이 계정에 저장된 상태로 로비를 봅니다.');
+    } finally {
+      setExitBusy(false);
+    }
   }, [flushPendingSave, showToast]);
 
   const handleResumeActiveMatch = useCallback(() => {
     sound.play('join');
-    userPeekedLobbyRef.current = false;
     setActiveRoomId(null);
     setCompletedView(null);
-    setViewingActiveMatch(true);
-  }, []);
+    setViewedMatchId(activeMatchId);
+  }, [activeMatchId]);
 
   const handleProposeCancel = useCallback(
     async (reason: string) => {
       const current = activeMatchRef.current;
-      if (!uid || !current || current.status !== 'playing') return;
+      if (!uid || !current || current.status !== 'playing' || current.controllerId !== tabIdRef.current) return;
       if (
         current.seats.length > 1 &&
         (current.cancelAttempts >= MAX_CANCEL_ATTEMPTS ||
@@ -1393,7 +1436,7 @@ export default function App() {
       }
       setExitBusy(true);
       try {
-        await flushPendingSave();
+        if (!(await flushPendingSave())) return;
         if (current.seats.length <= 1) {
           cancelPendingSave();
           concludingMatchIdRef.current = current.matchId;
@@ -1457,33 +1500,38 @@ export default function App() {
           `${profileRef.current.nickname}님이 경기 취소를 제안했습니다. (${cleanReason})`
         );
       } catch (err) {
-        surfaceAsyncError(err);
+        if (concludingMatchIdRef.current === current.matchId) concludingMatchIdRef.current = null;
+        showMatchActionError(err, '경기 취소를 처리하지 못했습니다. 다시 시도해 주세요.');
       } finally {
         setExitBusy(false);
       }
     },
-    [uid, flushPendingSave, cancelPendingSave, appendSystemMessage, showToast, surfaceAsyncError]
+    [uid, flushPendingSave, cancelPendingSave, appendSystemMessage, showToast, showMatchActionError]
   );
 
   const handleWithdrawCancel = useCallback(async () => {
     const current = activeMatchRef.current;
-    if (!uid || !current || current.status !== 'playing') return;
+    if (!uid || !current || current.status !== 'playing' || current.controllerId !== tabIdRef.current) return;
     setExitBusy(true);
     try {
       await updateCancelProposal(current.matchId, null, current.cancelAttempts, tabIdRef.current);
       sound.play('click');
       appendSystemMessage(current.matchId, '취소 제안을 철회했습니다.');
     } catch (err) {
-      surfaceAsyncError(err);
+      showMatchActionError(err, '취소 제안을 철회하지 못했습니다. 다시 시도해 주세요.');
     } finally {
       setExitBusy(false);
     }
-  }, [uid, appendSystemMessage, surfaceAsyncError]);
+  }, [uid, appendSystemMessage, showMatchActionError]);
 
   const handleForfeit = useCallback(async () => {
     const current = activeMatchRef.current;
-    if (!uid || !current || current.status !== 'playing') return;
+    if (!uid || !current || current.status !== 'playing' || current.controllerId !== tabIdRef.current) return;
     setExitBusy(true);
+    if (!(await flushPendingSave())) {
+      setExitBusy(false);
+      return;
+    }
     cancelPendingSave();
     concludingMatchIdRef.current = current.matchId;
 
@@ -1567,11 +1615,11 @@ export default function App() {
       showToast('경기를 기권했습니다. 패배가 전적에 반영되었습니다.');
     } catch (err) {
       concludingMatchIdRef.current = null;
-      surfaceAsyncError(err);
+      showMatchActionError(err, '기권을 처리하지 못했습니다. 다시 시도해 주세요.');
     } finally {
       setExitBusy(false);
     }
-  }, [uid, cancelPendingSave, showToast, surfaceAsyncError]);
+  }, [uid, flushPendingSave, cancelPendingSave, showToast, showMatchActionError]);
 
   const handleSaveProfile = useCallback(
     async (nickname: string, avatar: AvatarId, bio: string) => {
@@ -1635,7 +1683,7 @@ export default function App() {
 
   const isSignedInReady = authReady && Boolean(fbUser) && accountReady;
   const activeMatchBanner =
-    activeMatch && activeMatch.status === 'playing' && !viewingActiveMatch
+    activeMatch && activeMatch.matchId === activeMatchId && activeMatch.status === 'playing' && !viewingActiveMatch
       ? {
           code: activeMatch.roomCode,
           title: activeMatch.roomTitle,
@@ -2297,7 +2345,10 @@ export default function App() {
         <GameExitModal
           match={activeMatch}
           busy={exitBusy}
-          onContinue={() => setExitModalOpen(false)}
+          canManageMatch={!isControlledElsewhere}
+          onContinue={() => {
+            if (!exitBusy) setExitModalOpen(false);
+          }}
           onPeekLobby={handlePeekLobby}
           onProposeCancel={handleProposeCancel}
           onWithdrawCancel={handleWithdrawCancel}

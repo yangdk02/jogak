@@ -737,6 +737,7 @@ function getForfeitPenaltyText(match: MatchDoc): string {
 export function GameExitModal({
   match,
   busy,
+  canManageMatch,
   onContinue,
   onPeekLobby,
   onProposeCancel,
@@ -745,6 +746,7 @@ export function GameExitModal({
 }: {
   match: MatchDoc;
   busy: boolean;
+  canManageMatch: boolean;
   onContinue: () => void;
   onPeekLobby: () => void;
   onProposeCancel: (reason: string) => void;
@@ -760,6 +762,7 @@ export function GameExitModal({
   const isPending = proposal?.status === 'pending';
   const isRejected = proposal?.status === 'rejected';
   const canProposeAgain = isSolo || (match.cancelAttempts < MAX_CANCEL_ATTEMPTS && !isPending);
+  const actionsDisabled = busy || !canManageMatch;
 
   return (
     <PixelModal title="진행 중인 게임 종료" onClose={onContinue} widthClass="max-w-lg">
@@ -774,6 +777,9 @@ export function GameExitModal({
           <p className="text-[#264B70] pt-1 leading-relaxed">
             진행 중인 경기는 계정에 자동 저장됩니다. 경기를 마치거나 취소·기권하기 전에는 다른 게임을 동시에 시작할 수 없습니다.
           </p>
+          {!canManageMatch && (
+            <p className="font-bold">이 창에서 게임을 이어받으면 취소하거나 기권할 수 있습니다.</p>
+          )}
         </div>
 
         {/* Option 1: Mutual Cancel Proposal */}
@@ -793,7 +799,7 @@ export function GameExitModal({
               </p>
               <button
                 type="button"
-                disabled={busy}
+                disabled={actionsDisabled}
                 onClick={() => onProposeCancel('솔로 경기 취소')}
                 className="px-btn h-9 px-4 font-bold"
               >
@@ -828,7 +834,7 @@ export function GameExitModal({
               </div>
               <button
                 type="button"
-                disabled={busy}
+                disabled={actionsDisabled}
                 onClick={onWithdrawCancel}
                 className="px-btn h-8 px-3 font-bold"
               >
@@ -870,7 +876,7 @@ export function GameExitModal({
                     </span>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={actionsDisabled}
                       onClick={() => onProposeCancel(selectedReason)}
                       className="px-btn-primary h-9 px-4 font-bold"
                     >
@@ -901,7 +907,7 @@ export function GameExitModal({
           {!confirmForfeit ? (
             <button
               type="button"
-              disabled={busy}
+              disabled={actionsDisabled}
               onClick={() => {
                 sound.play('click');
                 setConfirmForfeit(true);
@@ -915,7 +921,7 @@ export function GameExitModal({
               <span className="text-[#991B1B] font-bold">정말 기권하시겠습니까?</span>
               <button
                 type="button"
-                disabled={busy}
+                disabled={actionsDisabled}
                 onClick={onForfeit}
                 className="px-btn-danger h-9 px-4 font-bold"
               >
@@ -948,6 +954,7 @@ export function GameExitModal({
           </button>
           <button
             type="button"
+            disabled={busy}
             onClick={() => {
               sound.play('click');
               onContinue();
