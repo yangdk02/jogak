@@ -1,0 +1,66 @@
+import { GAME_META, GameType } from '../types/game';
+import { GameBanner, MonaEmoji, PixelLogo } from './PixelArt';
+
+const GAMES: GameType[] = ['daifugo', 'doudizhu', 'yacht'];
+
+interface AuthGateProps {
+  loading: boolean;
+  signingIn: boolean;
+  error: string | null;
+  onSignIn: () => void;
+}
+
+export function AuthGate({ loading, signingIn, error, onSignIn }: AuthGateProps) {
+  if (loading) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-3">
+        <PixelLogo className="w-12 h-12" />
+        <p className="font-pixel-display text-lg text-[#173758]">계정 정보를 확인하고 있습니다</p>
+        <p className="text-xs text-[#4C6E91]">진행 중인 게임이 있으면 자동으로 이어집니다.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-8 overflow-y-auto px-scroll">
+      <div className="w-full max-w-3xl space-y-6">
+        <div className="px-panel p-6 flex flex-col items-center text-center gap-4">
+          <PixelLogo className="w-14 h-14" />
+          <h1 className="font-pixel-display text-2xl sm:text-3xl text-[#153452]">
+            JOGAK 시작하기
+          </h1>
+
+          <button
+            type="button"
+            disabled={signingIn}
+            onClick={onSignIn}
+            className="px-btn-gold h-12 px-7 text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap"
+          >
+            <MonaEmoji symbol="🔑" className="text-[12px]" />
+            {signingIn ? '로그인 중...' : 'Google 계정으로 로그인'}
+          </button>
+
+          {error && <p className="text-xs font-bold text-[#991B1B]">{error}</p>}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {GAMES.map((game) => {
+            const meta = GAME_META[game];
+            return (
+              <div key={game} className="px-panel-soft p-3 space-y-2">
+                <div className="border-2 border-[#3C668F] bg-[#A6D1F6] overflow-hidden">
+                  <GameBanner game={game} className="w-full h-24 block object-cover" />
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-pixel-display text-lg text-[#173758]">{meta.name}</span>
+                  <span className="text-[12px] text-[#4C6E91] tabular-nums">{meta.playersLabel}</span>
+                </div>
+                <p className="text-xs text-[#3D6185] leading-relaxed">{meta.shortDesc}</p>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,399 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isNonNegInt(val, maxVal) {
+      return val is int && val >= 0 && val <= maxVal;
+    }
+
+    function isValidDie(val) {
+      return val is int && val >= 1 && val <= 6;
+    }
+
+    function isValidAvatar(avatar) {
+      return avatar is string && avatar.size() >= 1 && avatar.size() <= 16
+        && avatar in ['cat', 'dog', 'rabbit', 'bear', 'penguin', 'fox'];
+    }
+
+    function isValidGame(game) {
+      return game is string && game.size() >= 1 && game.size() <= 16
+        && game in ['daifugo', 'doudizhu', 'yacht'];
+    }
+
+    function isValidSettings(s) {
+      return s is map
+        && s.keys().hasAll(['sfxEnabled', 'sfxVolume', 'highlightPlayable', 'defaultSort', 'botSpeed', 'theme'])
+        && s.keys().hasOnly(['sfxEnabled', 'sfxVolume', 'highlightPlayable', 'defaultSort', 'botSpeed', 'theme'])
+        && s.sfxEnabled is bool
+        && isNonNegInt(s.sfxVolume, 100)
+        && s.highlightPlayable is bool
+        && s.defaultSort is string && s.defaultSort.size() <= 16 && s.defaultSort in ['rank', 'count']
+        && s.botSpeed is string && s.botSpeed.size() <= 16 && s.botSpeed in ['fast', 'normal', 'slow']
+        && s.theme is string && s.theme.size() <= 16 && s.theme in ['sky', 'teal', 'lavender'];
+    }
+
+    function isValidDaifugoStats(d) {
+      return d is map
+        && d.keys().hasAll(['games', 'wins', 'currentStreak', 'bestStreak', 'revolutions'])
+        && d.keys().hasOnly(['games', 'wins', 'currentStreak', 'bestStreak', 'revolutions'])
+        && isNonNegInt(d.games, 1000000)
+        && isNonNegInt(d.wins, 1000000)
+        && isNonNegInt(d.currentStreak, 1000000)
+        && isNonNegInt(d.bestStreak, 1000000)
+        && isNonNegInt(d.revolutions, 1000000);
+    }
+
+    function isValidDoudizhuStats(z) {
+      return z is map
+        && z.keys().hasAll(['games', 'landlordGames', 'landlordWins', 'farmerGames', 'farmerWins', 'bombsUsed', 'rating'])
+        && z.keys().hasOnly(['games', 'landlordGames', 'landlordWins', 'farmerGames', 'farmerWins', 'bombsUsed', 'rating'])
+        && isNonNegInt(z.games, 1000000)
+        && isNonNegInt(z.landlordGames, 1000000)
+        && isNonNegInt(z.landlordWins, 1000000)
+        && isNonNegInt(z.farmerGames, 1000000)
+        && isNonNegInt(z.farmerWins, 1000000)
+        && isNonNegInt(z.bombsUsed, 1000000)
+        && z.rating is int && z.rating >= 800 && z.rating <= 10000;
+    }
+
+    function isValidYachtStats(y) {
+      return y is map
+        && y.keys().hasAll(['games', 'wins', 'bestScore', 'totalScore', 'yachtCount'])
+        && y.keys().hasOnly(['games', 'wins', 'bestScore', 'totalScore', 'yachtCount'])
+        && isNonNegInt(y.games, 1000000)
+        && isNonNegInt(y.wins, 1000000)
+        && isNonNegInt(y.bestScore, 400)
+        && isNonNegInt(y.totalScore, 400000000)
+        && isNonNegInt(y.yachtCount, 1000000);
+    }
+
+    function isValidStats(st) {
+      return st is map
+        && st.keys().hasAll(['daifugo', 'doudizhu', 'yacht'])
+        && st.keys().hasOnly(['daifugo', 'doudizhu', 'yacht'])
+        && isValidDaifugoStats(st.daifugo)
+        && isValidDoudizhuStats(st.doudizhu)
+        && isValidYachtStats(st.yacht);
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data is map
+        && data.keys().hasAll(['uid', 'nickname', 'avatar', 'bio', 'activeMatchId', 'settings', 'stats', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'nickname', 'avatar', 'bio', 'activeMatchId', 'settings', 'stats', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid) && data.uid == userId && data.uid == request.auth.uid
+        && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 12
+        && isValidAvatar(data.avatar)
+        && data.bio is string && data.bio.size() <= 60
+        && (data.activeMatchId == null || isValidId(data.activeMatchId))
+        && isValidSettings(data.settings)
+        && isValidStats(data.stats)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHistoryRecord(data, userId) {
+      return data is map
+        && data.keys().hasAll(['ownerId', 'matchId', 'game', 'result', 'summary', 'detail', 'playedAtLabel', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'matchId', 'game', 'result', 'summary', 'detail', 'playedAtLabel', 'createdAt'])
+        && isValidId(data.ownerId) && data.ownerId == userId && data.ownerId == request.auth.uid
+        && isValidId(data.matchId)
+        && isValidGame(data.game)
+        && data.result is string && data.result.size() <= 16
+        && data.result in ['win', 'lose', 'draw', 'forfeit', 'cancelled']
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 80
+        && data.detail is string && data.detail.size() <= 120
+        && data.playedAtLabel is string && data.playedAtLabel.size() >= 1 && data.playedAtLabel.size() <= 32
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSeat(seat) {
+      return seat is map
+        && seat.keys().hasAll(['id', 'nickname', 'avatar', 'isBot', 'isHost', 'isReady'])
+        && seat.keys().hasOnly(['id', 'nickname', 'avatar', 'isBot', 'isHost', 'isReady'])
+        && isValidId(seat.id)
+        && seat.nickname is string && seat.nickname.size() >= 1 && seat.nickname.size() <= 20
+        && isValidAvatar(seat.avatar)
+        && seat.isBot is bool
+        && seat.isHost is bool
+        && seat.isReady is bool;
+    }
+
+    function isValidCancelProposal(cp) {
+      return cp == null || (
+        cp is map
+        && cp.keys().hasAll(['proposedBy', 'reason', 'votes', 'status', 'rejectedBy'])
+        && cp.keys().hasOnly(['proposedBy', 'reason', 'votes', 'status', 'rejectedBy'])
+        && isValidId(cp.proposedBy) && cp.proposedBy == request.auth.uid
+        && cp.reason is string && cp.reason.size() <= 80
+        && cp.votes is map && cp.votes.keys().size() <= 6
+        && cp.status is string && cp.status.size() <= 16 && cp.status in ['pending', 'accepted', 'rejected']
+        && (cp.rejectedBy == null || (cp.rejectedBy is string && cp.rejectedBy.size() <= 24))
+      );
+    }
+
+    function isValidGameState(game, gs) {
+      return gs is map && (
+        (game == 'daifugo'
+          && gs.keys().hasAll(['roundNumber', 'hands', 'turnIndex', 'pile', 'passed', 'finishOrder', 'reversed', 'revolutionsByMe', 'lastAction', 'phase', 'classes'])
+          && gs.keys().hasOnly(['roundNumber', 'hands', 'turnIndex', 'pile', 'passed', 'finishOrder', 'reversed', 'revolutionsByMe', 'lastAction', 'phase', 'classes'])
+          && isNonNegInt(gs.roundNumber, 1000)
+          && gs.hands is map && gs.hands.keys().size() >= 3 && gs.hands.keys().size() <= 6
+          && gs.hands.keys().hasOnly(['0', '1', '2', '3', '4', '5'])
+          && isNonNegInt(gs.turnIndex, 5)
+          && (gs.pile == null || (gs.pile is map && gs.pile.keys().size() <= 8))
+          && gs.passed is list && gs.passed.size() >= 3 && gs.passed.size() <= 6 && gs.passed[0] is bool
+          && gs.finishOrder is list && gs.finishOrder.size() <= 6
+          && gs.reversed is bool
+          && isNonNegInt(gs.revolutionsByMe, 50)
+          && gs.lastAction is list && gs.lastAction.size() >= 3 && gs.lastAction.size() <= 6 && gs.lastAction[0] is string && gs.lastAction[0].size() <= 40
+          && gs.phase is string && gs.phase.size() <= 16 && gs.phase in ['playing', 'summary']
+          && gs.classes is map && gs.classes.keys().size() <= 6)
+        ||
+        (game == 'doudizhu'
+          && gs.keys().hasAll(['gameId', 'phase', 'hands', 'kitty', 'turnIndex', 'bids', 'highBid', 'highBidder', 'bidCount', 'landlordIndex', 'multiplier', 'pile', 'passStreak', 'lastAction', 'bombsByMe', 'winnerIndex'])
+          && gs.keys().hasOnly(['gameId', 'phase', 'hands', 'kitty', 'turnIndex', 'bids', 'highBid', 'highBidder', 'bidCount', 'landlordIndex', 'multiplier', 'pile', 'passStreak', 'lastAction', 'bombsByMe', 'winnerIndex'])
+          && isNonNegInt(gs.gameId, 10000)
+          && gs.phase is string && gs.phase.size() <= 16 && gs.phase in ['bidding', 'playing', 'summary']
+          && gs.hands is map && gs.hands.keys().hasAll(['0', '1', '2']) && gs.hands.keys().hasOnly(['0', '1', '2'])
+          && gs.kitty is list && gs.kitty.size() == 3
+          && isNonNegInt(gs.turnIndex, 2)
+          && gs.bids is list && gs.bids.size() == 3
+          && isNonNegInt(gs.highBid, 3)
+          && gs.highBidder is int && gs.highBidder >= -1 && gs.highBidder <= 2
+          && isNonNegInt(gs.bidCount, 3)
+          && gs.landlordIndex is int && gs.landlordIndex >= -1 && gs.landlordIndex <= 2
+          && gs.multiplier is int && gs.multiplier >= 1 && gs.multiplier <= 1048576
+          && (gs.pile == null || (gs.pile is map && gs.pile.keys().size() <= 8))
+          && isNonNegInt(gs.passStreak, 3)
+          && gs.lastAction is list && gs.lastAction.size() == 3 && gs.lastAction[0] is string && gs.lastAction[0].size() <= 40
+          && isNonNegInt(gs.bombsByMe, 20)
+          && (gs.winnerIndex == null || isNonNegInt(gs.winnerIndex, 2)))
+        ||
+        (game == 'yacht'
+          && gs.keys().hasAll(['gameId', 'phase', 'round', 'turnIndex', 'dice', 'selectedToRoll', 'rollsLeft', 'hasRolled', 'sheets', 'lastPick'])
+          && gs.keys().hasOnly(['gameId', 'phase', 'round', 'turnIndex', 'dice', 'selectedToRoll', 'rollsLeft', 'hasRolled', 'sheets', 'lastPick'])
+          && isNonNegInt(gs.gameId, 10000)
+          && gs.phase is string && gs.phase.size() <= 16 && gs.phase in ['playing', 'summary']
+          && gs.round is int && gs.round >= 1 && gs.round <= 12
+          && isNonNegInt(gs.turnIndex, 3)
+          && gs.dice is list && gs.dice.size() == 5
+          && isValidDie(gs.dice[0]) && isValidDie(gs.dice[1]) && isValidDie(gs.dice[2]) && isValidDie(gs.dice[3]) && isValidDie(gs.dice[4])
+          && gs.selectedToRoll is list && gs.selectedToRoll.size() == 5
+          && gs.selectedToRoll[0] is bool && gs.selectedToRoll[1] is bool && gs.selectedToRoll[2] is bool && gs.selectedToRoll[3] is bool && gs.selectedToRoll[4] is bool
+          && isNonNegInt(gs.rollsLeft, 3)
+          && gs.hasRolled is bool
+          && gs.sheets is list && gs.sheets.size() >= 1 && gs.sheets.size() <= 4 && gs.sheets[0] is map
+          && (gs.lastPick == null || (gs.lastPick is map && gs.lastPick.keys().size() <= 4)))
+      );
+    }
+
+    function isValidMatch(data, matchId) {
+      return data is map
+        && data.keys().hasAll(['matchId', 'ownerId', 'roomCode', 'roomTitle', 'game', 'maxPlayers', 'status', 'endReason', 'controllerId', 'revision', 'seats', 'gameState', 'cancelProposal', 'cancelAttempts', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['matchId', 'ownerId', 'roomCode', 'roomTitle', 'game', 'maxPlayers', 'status', 'endReason', 'controllerId', 'revision', 'seats', 'gameState', 'cancelProposal', 'cancelAttempts', 'createdAt', 'updatedAt'])
+        && isValidId(data.matchId) && data.matchId == matchId
+        && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.roomCode is string && data.roomCode.size() >= 1 && data.roomCode.size() <= 12
+        && data.roomTitle is string && data.roomTitle.size() >= 1 && data.roomTitle.size() <= 40
+        && isValidGame(data.game)
+        && data.maxPlayers is int && data.maxPlayers >= 1 && data.maxPlayers <= 6
+        && data.status is string && data.status.size() <= 16
+        && data.status in ['playing', 'finished', 'forfeited', 'cancelled']
+        && (data.endReason == null || (data.endReason is string && data.endReason.size() >= 1 && data.endReason.size() <= 32 && data.endReason in ['completed', 'forfeit', 'mutual_cancel', 'solo_cancel']))
+        && data.controllerId is string && data.controllerId.size() >= 1 && data.controllerId.size() <= 64 && data.controllerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isNonNegInt(data.revision, 1000000)
+        && data.seats is list && data.seats.size() >= 1 && data.seats.size() <= 6 && isValidSeat(data.seats[0])
+        && isValidGameState(data.game, data.gameState)
+        && isValidCancelProposal(data.cancelProposal)
+        && isNonNegInt(data.cancelAttempts, 5)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTerminalPair(status, reason) {
+      return (status == 'finished' && reason == 'completed')
+        || (status == 'forfeited' && reason == 'forfeit')
+        || (status == 'cancelled' && reason in ['mutual_cancel', 'solo_cancel']);
+    }
+
+    function isValidLeaderboard(data, userId) {
+      return data is map
+        && data.keys().hasAll(['uid', 'nickname', 'avatar', 'stats', 'isPublic', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'nickname', 'avatar', 'stats', 'isPublic', 'updatedAt'])
+        && isValidId(data.uid) && data.uid == userId && data.uid == request.auth.uid
+        && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 12
+        && isValidAvatar(data.avatar)
+        && isValidStats(data.stats)
+        && data.isPublic == true
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().activeMatchId == null
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update profile and/or settings
+          incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'avatar', 'bio', 'settings', 'updatedAt'])
+          ||
+          // Action: Reset statistics
+          incoming().diff(existing()).affectedKeys().hasOnly(['stats', 'updatedAt'])
+          ||
+          // Action: Atomically claim activeMatchId when starting a match
+          (
+            existing().activeMatchId == null
+            && incoming().activeMatchId is string
+            && isValidId(incoming().activeMatchId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['activeMatchId', 'updatedAt'])
+            && getAfter(/databases/$(database)/documents/matches/$(incoming().activeMatchId)).data.ownerId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/matches/$(incoming().activeMatchId)).data.status == 'playing'
+          )
+          ||
+          // Action: Atomically release activeMatchId when concluding the active match
+          (
+            existing().activeMatchId is string
+            && incoming().activeMatchId == null
+            && incoming().diff(existing()).affectedKeys().hasOnly(['activeMatchId', 'stats', 'updatedAt'])
+            && getAfter(/databases/$(database)/documents/matches/$(existing().activeMatchId)).data.status in ['finished', 'forfeited', 'cancelled']
+          )
+        );
+      allow delete: if false;
+
+      match /history/{recordId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(recordId);
+        allow list: if isOwner(userId) && isValidId(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(recordId)
+          && isValidHistoryRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/matches/$(incoming().matchId)).data.ownerId == request.auth.uid;
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(recordId);
+      }
+    }
+
+    match /matches/{matchId} {
+      allow get: if isVerifiedUser() && isValidId(matchId) && existing().ownerId == request.auth.uid;
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(matchId)
+        && isValidMatch(incoming(), matchId)
+        && incoming().status == 'playing'
+        && incoming().endReason == null
+        && incoming().cancelProposal == null
+        && incoming().cancelAttempts == 0
+        && incoming().revision == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeMatchId == null
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeMatchId == matchId;
+      allow update: if isVerifiedUser()
+        && isValidId(matchId)
+        && isValidMatch(incoming(), matchId)
+        && existing().ownerId == request.auth.uid
+        && existing().status == 'playing'
+        && incoming().matchId == existing().matchId
+        && incoming().ownerId == existing().ownerId
+        && incoming().game == existing().game
+        && incoming().roomCode == existing().roomCode
+        && incoming().roomTitle == existing().roomTitle
+        && incoming().maxPlayers == existing().maxPlayers
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && !incoming().diff(existing()).affectedKeys().hasAny(['seats'])
+        && (
+          // Action: Save live game state
+          (
+            incoming().status == 'playing'
+            && incoming().revision >= existing().revision
+            && incoming().diff(existing()).affectedKeys().hasOnly(['gameState', 'revision', 'controllerId', 'updatedAt'])
+          )
+          ||
+          // Action: Claim controlling browser tab/device
+          (
+            incoming().status == 'playing'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['controllerId', 'updatedAt'])
+          )
+          ||
+          // Action: Propose, vote on, or withdraw cancellation
+          (
+            incoming().status == 'playing'
+            && incoming().cancelAttempts >= existing().cancelAttempts
+            && incoming().diff(existing()).affectedKeys().hasOnly(['cancelProposal', 'cancelAttempts', 'controllerId', 'updatedAt'])
+          )
+          ||
+          // Action: Conclude match (finish, forfeit, or cancel) and atomically release activeMatchId
+          (
+            isValidTerminalPair(incoming().status, incoming().endReason)
+            && incoming().revision >= existing().revision
+            && incoming().cancelAttempts >= existing().cancelAttempts
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endReason', 'gameState', 'cancelProposal', 'cancelAttempts', 'revision', 'controllerId', 'updatedAt'])
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeMatchId == null
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /leaderboard/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId)
+        && (request.auth.uid == userId || (resource != null && existing().isPublic == true));
+      allow list: if isVerifiedUser() && resource.data.isPublic == true;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidLeaderboard(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidLeaderboard(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'avatar', 'stats', 'updatedAt']);
+      allow delete: if false;
+    }
+  }
+}

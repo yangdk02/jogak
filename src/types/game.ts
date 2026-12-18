@@ -1,0 +1,231 @@
+export type GameType = 'daifugo' | 'doudizhu' | 'yacht';
+
+export type MainTab = 'lobby' | 'daifugo' | 'doudizhu' | 'yacht' | 'ranking';
+
+export type AvatarId = 'cat' | 'dog' | 'rabbit' | 'bear' | 'penguin' | 'fox';
+
+export type DesktopTheme = 'sky' | 'teal' | 'lavender';
+
+export type CardSortMode = 'rank' | 'count';
+
+export type BotSpeed = 'fast' | 'normal' | 'slow';
+
+export interface UserSettings {
+  sfxEnabled: boolean;
+  sfxVolume: number; // 0 to 100
+  highlightPlayable: boolean;
+  defaultSort: CardSortMode;
+  botSpeed: BotSpeed;
+  theme: DesktopTheme;
+}
+
+export interface DaifugoStats {
+  games: number;
+  wins: number; // 대부호 (1등)
+  currentStreak: number;
+  bestStreak: number;
+  revolutions: number;
+}
+
+export interface DoudizhuStats {
+  games: number;
+  landlordGames: number;
+  landlordWins: number;
+  farmerGames: number;
+  farmerWins: number;
+  bombsUsed: number;
+  rating: number;
+}
+
+export interface YachtStats {
+  games: number;
+  wins: number;
+  bestScore: number;
+  totalScore: number;
+  yachtCount: number;
+}
+
+export interface PlayerStats {
+  daifugo: DaifugoStats;
+  doudizhu: DoudizhuStats;
+  yacht: YachtStats;
+}
+
+export interface UserProfile {
+  id: string;
+  nickname: string;
+  avatar: AvatarId;
+  bio: string;
+  stats: PlayerStats;
+}
+
+export interface OnlineUser {
+  id: string;
+  nickname: string;
+  avatar: AvatarId;
+  location: string;
+  stats: PlayerStats;
+}
+
+export interface LeaderboardEntry {
+  id: string;
+  nickname: string;
+  avatar: AvatarId;
+  isMe?: boolean;
+  stats: PlayerStats;
+}
+
+export interface MatchRecord {
+  id: string;
+  game: GameType;
+  result: 'win' | 'lose' | 'draw' | 'forfeit' | 'cancelled';
+  summary: string;
+  detail: string;
+  playedAt: string;
+}
+
+export interface RoomSeat {
+  id: string;
+  nickname: string;
+  avatar: AvatarId;
+  isBot: boolean;
+  isHost: boolean;
+  isReady: boolean;
+  isMe?: boolean;
+}
+
+export interface Spectator {
+  id: string;
+  nickname: string;
+  avatar: AvatarId;
+  isMe?: boolean;
+}
+
+export type RoomStatus = 'waiting' | 'playing';
+
+export interface GameRoom {
+  id: string;
+  code: string;
+  title: string;
+  game: GameType;
+  maxPlayers: number;
+  status: RoomStatus;
+  password?: string;
+  allowSpectators: boolean;
+  seats: RoomSeat[];
+  spectators: Spectator[];
+}
+
+export interface ChatMessage {
+  id: string;
+  channel: string; // 'lobby' or roomId
+  senderId: string;
+  senderName: string;
+  senderAvatar?: AvatarId;
+  text: string;
+  timestamp: string;
+  isSystem?: boolean;
+  isMe?: boolean;
+}
+
+// Playing cards shared between Daifugo & Dou Dizhu
+export type Suit = 'S' | 'H' | 'D' | 'C' | 'J';
+
+export interface Card {
+  id: string;
+  suit: Suit;
+  /** 1=A, 2..10, 11=J, 12=Q, 13=K, 14=Small Joker, 15=Big Joker */
+  value: number;
+  label: string;
+}
+
+export interface DaifugoResultPayload {
+  myRank: number; // 1-based
+  totalPlayers: number;
+  revolutionsByMe: number;
+  className: string;
+  roundNumber: number;
+}
+
+export interface DoudizhuResultPayload {
+  myRole: 'landlord' | 'farmer';
+  won: boolean;
+  bombsByMe: number;
+  multiplier: number;
+  ratingDelta: number;
+}
+
+export interface YachtResultPayload {
+  myScore: number;
+  won: boolean;
+  isDraw: boolean;
+  isSolo: boolean;
+  yachtHitsByMe: number;
+  playerCount: number;
+}
+
+export const BOT_DELAY_MS: Record<BotSpeed, number> = {
+  fast: 450,
+  normal: 800,
+  slow: 1200,
+};
+
+export const GAME_META: Record<
+  GameType,
+  {
+    name: string;
+    genre: string;
+    playersLabel: string;
+    minPlayers: number;
+    maxPlayers: number;
+    defaultPlayers: number;
+    shortDesc: string;
+    rules: string[];
+  }
+> = {
+  daifugo: {
+    name: '대부호',
+    genre: '계급 카드 털기',
+    playersLabel: '3~6인',
+    minPlayers: 3,
+    maxPlayers: 6,
+    defaultPlayers: 4,
+    shortDesc: '손패를 가장 먼저 비워 대부호에 오르는 빠른 턴제 카드 게임',
+    rules: [
+      '기본 서열은 3 < 4 < ... < K < A < 2 < 조커이며, 조커는 모든 카드와 묶어 낼 수 있습니다.',
+      '필드와 같은 장수로 더 높은 숫자를 내거나 패스합니다. 모두 패스하면 필드가 초기화됩니다.',
+      '같은 숫자 4장을 한 번에 내면 혁명이 발동되어 2가 가장 약하고 3이 가장 강해집니다.',
+      '8이 포함된 패를 내면 8끊기가 발동되어 즉시 필드를 정리하고 한 번 더 낼 수 있습니다.',
+    ],
+  },
+  doudizhu: {
+    name: '투지주',
+    genre: '1:2 팀 클라이밍',
+    playersLabel: '3인 고정',
+    minPlayers: 3,
+    maxPlayers: 3,
+    defaultPlayers: 3,
+    shortDesc: '지주 1명과 소작농 2명의 치열한 수 싸움과 폭탄 역전극',
+    rules: [
+      '각자 17장을 받고 경매(1~3점)로 지주를 정합니다. 지주는 바닥패 3장을 추가로 얻고 선공합니다.',
+      '싱글, 페어, 트리플(+1/+페어), 스트레이트(5장+), 연페어(3페어+)를 같은 형태로 더 높게 냅니다.',
+      '같은 숫자 4장(폭탄)과 소·대조커(로켓)는 어떤 패도 이기며 판 배수가 2배로 올라갑니다.',
+      '지주가 먼저 털면 지주 승리, 소작농 중 한 명이라도 먼저 털면 소작농 팀 승리입니다.',
+    ],
+  },
+  yacht: {
+    name: '요트',
+    genre: '주사위 조합',
+    playersLabel: '1~4인',
+    minPlayers: 1,
+    maxPlayers: 4,
+    defaultPlayers: 2,
+    shortDesc: '주사위 5개를 최대 3번 굴려 12칸 점수판을 완성하는 확률 게임',
+    rules: [
+      '매 턴 주사위 5개를 최대 3번까지 굴릴 수 있으며, 다시 굴릴 주사위를 클릭해 선택할 수 있습니다.',
+      '상단 6칸(에이스~식스) 합계가 63점 이상이면 보너스 +35점을 획득합니다.',
+      '하단에는 초이스, 포카드, 풀하우스, S/L 스트레이트(15/30점), 요트(5개 동일 50점)가 있습니다.',
+      '12라운드를 마쳤을 때 총점이 가장 높은 플레이어가 승리합니다. 혼자서 최고점 도전도 가능합니다.',
+    ],
+  },
+};

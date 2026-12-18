@@ -1,0 +1,281 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private per-account profile, preferences, aggregated statistics, and single active match lock.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12,
+          "description": "Public display nickname chosen by the player."
+        },
+        "avatar": {
+          "type": "string",
+          "enum": ["cat", "dog", "rabbit", "bear", "penguin", "fox"],
+          "description": "Selected avatar identifier."
+        },
+        "bio": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60,
+          "description": "Short player introduction."
+        },
+        "activeMatchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Nullable ID of the player's currently active match. Enforces one active match per account."
+        },
+        "settings": {
+          "type": "object",
+          "description": "Sound, sorting, bot speed, and desktop theme settings."
+        },
+        "stats": {
+          "type": "object",
+          "description": "Per-game aggregated statistics for daifugo, doudizhu, and yacht."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account was first initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest account update."
+        }
+      },
+      "required": ["uid", "nickname", "avatar", "bio", "activeMatchId", "settings", "stats", "createdAt", "updatedAt"]
+    },
+    "MatchHistoryRecord": {
+      "title": "MatchHistoryRecord",
+      "description": "Immutable completed, forfeited, or cancelled match summary stored under a user account.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who owns this history record."
+        },
+        "matchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Referenced match document ID."
+        },
+        "game": {
+          "type": "string",
+          "enum": ["daifugo", "doudizhu", "yacht"],
+          "description": "Game type."
+        },
+        "result": {
+          "type": "string",
+          "enum": ["win", "lose", "draw", "forfeit", "cancelled"],
+          "description": "Outcome for this user."
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Short result summary."
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Secondary match detail text."
+        },
+        "playedAtLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Formatted timestamp label shown in UI."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the record was saved."
+        }
+      },
+      "required": ["ownerId", "matchId", "game", "result", "summary", "detail", "playedAtLabel", "createdAt"]
+    },
+    "Match": {
+      "title": "Match",
+      "description": "Persisted game match state supporting refresh/cache-clear resume, single-tab control, and forfeit/cancel proposals.",
+      "type": "object",
+      "properties": {
+        "matchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Document ID of the match."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the player account owning this match."
+        },
+        "roomCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12,
+          "description": "Display room number code."
+        },
+        "roomTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Display room title."
+        },
+        "game": {
+          "type": "string",
+          "enum": ["daifugo", "doudizhu", "yacht"],
+          "description": "Game type."
+        },
+        "maxPlayers": {
+          "type": "number",
+          "description": "Maximum seats in the room (1 to 6)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["playing", "finished", "forfeited", "cancelled"],
+          "description": "Lifecycle status of the match. Non-playing states are terminal."
+        },
+        "endReason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Nullable resolution reason when match ends."
+        },
+        "controllerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identifier of the browser tab currently controlling bot progression."
+        },
+        "revision": {
+          "type": "number",
+          "description": "Monotonically non-decreasing revision counter for saved game state."
+        },
+        "seats": {
+          "type": "array",
+          "description": "Bounded list (1..6) of player seat maps."
+        },
+        "gameState": {
+          "type": "object",
+          "description": "Native Firestore map representing the exact board/card/dice state (no nested arrays or JSON strings)."
+        },
+        "cancelProposal": {
+          "type": "object",
+          "description": "Nullable mutual cancellation proposal map with per-seat votes."
+        },
+        "cancelAttempts": {
+          "type": "number",
+          "description": "Number of cancellation proposals initiated in this match (0..5)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the match started."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest state persistence."
+        }
+      },
+      "required": [
+        "matchId",
+        "ownerId",
+        "roomCode",
+        "roomTitle",
+        "game",
+        "maxPlayers",
+        "status",
+        "endReason",
+        "controllerId",
+        "revision",
+        "seats",
+        "gameState",
+        "cancelProposal",
+        "cancelAttempts",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardProfile": {
+      "title": "LeaderboardProfile",
+      "description": "Public, PII-free player profile and statistics snapshot for the shared leaderboard.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Player UID matching the document ID."
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12,
+          "description": "Public nickname."
+        },
+        "avatar": {
+          "type": "string",
+          "enum": ["cat", "dog", "rabbit", "bear", "penguin", "fox"],
+          "description": "Avatar identifier."
+        },
+        "stats": {
+          "type": "object",
+          "description": "Aggregated game statistics."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Must be true to allow scoped leaderboard listing."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest stats sync."
+        }
+      },
+      "required": ["uid", "nickname", "avatar", "stats", "isPublic", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private user account document holding settings, stats, and activeMatchId lock."
+    },
+    "/users/{userId}/history/{recordId}": {
+      "schema": { "$ref": "#/entities/MatchHistoryRecord" },
+      "description": "User's match history records (completed, forfeited, or cancelled)."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/Match" },
+      "description": "Persisted game match state document locked to a single owner while playing."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardProfile" },
+      "description": "Public PII-free leaderboard entries queried with isPublic == true."
+    }
+  }
+}
