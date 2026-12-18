@@ -1,4 +1,5 @@
 import { AvatarScene } from '../AvatarScene';
+import { HandRankingsPanel } from '../HandRankingsPanel';
 import { OverflowText } from '../OverflowText';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -15,16 +16,19 @@ import {
   YachtCategory,
   YachtScoreSheet,
 } from '../../engines/yacht';
-import { BOT_DELAY_MS, RoomSeat, UserSettings, YachtResultPayload } from '../../types/game';
+import { BOT_DELAY_MS, BotSpeed, RoomSeat, UserSettings, YachtResultPayload } from '../../types/game';
 import { sanitizeYachtState, SerializedYachtState } from '../../types/match';
 import { useTurnAlert } from '../../hooks/useTurnAlert';
 import { sound } from '../../utils/sound';
-import { MonaEmoji, PixelIcon } from '../PixelArt';
+import { MonaEmoji, PixelAvatar, PixelIcon } from '../PixelArt';
 import { PixelDice } from '../PixelDice';
 
 interface YachtGameProps {
-  seats: RoomSeat[]; // 1..4
+  seats: RoomSeat[]; // 1..6
   isSpectator: boolean;
+  canRunBots?: boolean;
+  canRematch?: boolean;
+  botSpeed: BotSpeed;
   settings: UserSettings;
   initialState?: SerializedYachtState;
   remoteState?: SerializedYachtState;
@@ -75,8 +79,8 @@ function createInitialYacht(gameId: number, count: number): YachtState {
   };
 }
 
-function hydrateYacht(raw: SerializedYachtState): YachtState {
-  const clean = sanitizeYachtState(raw);
+function hydrateYacht(raw: SerializedYachtState, seatCount: number): YachtState {
+  const clean = sanitizeYachtState(raw, seatCount);
   return {
     ...clean,
     rollingMask: [...ALL_FALSE],
@@ -84,24 +88,30 @@ function hydrateYacht(raw: SerializedYachtState): YachtState {
   };
 }
 
-function toSerializedYacht(state: YachtState): SerializedYachtState {
-  return sanitizeYachtState({
-    gameId: state.gameId,
-    phase: state.phase,
-    round: state.round,
-    turnIndex: state.turnIndex,
-    dice: state.dice,
-    selectedToRoll: state.selectedToRoll,
-    rollsLeft: state.rollsLeft,
-    hasRolled: state.hasRolled,
-    sheets: state.sheets,
-    lastPick: state.lastPick,
-  });
+function toSerializedYacht(state: YachtState, seatCount: number): SerializedYachtState {
+  return sanitizeYachtState(
+    {
+      gameId: state.gameId,
+      phase: state.phase,
+      round: state.round,
+      turnIndex: state.turnIndex,
+      dice: state.dice,
+      selectedToRoll: state.selectedToRoll,
+      rollsLeft: state.rollsLeft,
+      hasRolled: state.hasRolled,
+      sheets: state.sheets,
+      lastPick: state.lastPick,
+    },
+    seatCount
+  );
 }
 
 export function YachtGame({
   seats,
   isSpectator,
+  canRunBots = true,
+  canRematch = true,
+  botSpeed,
   settings,
   initialState,
   remoteState,
@@ -114,11 +124,14 @@ export function YachtGame({
   onBackToWaiting,
 }: YachtGameProps) {
   const players = seats;
+  const playerCount = Math.max(1, players.length);
   const myIndex = useMemo(() => (isSpectator ? -1 : players.findIndex((s) => s.isMe)), [players, isSpectator]);
+  const isMultiplayer = useMemo(() => players.filter((s) => !s.isBot).length > 1, [players]);
   const [state, setState] = useState<YachtState>(() =>
-    initialState ? hydrateYacht(initialState) : createInitialYacht(1, players.length)
+    initialState ? hydrateYacht(initialState, playerCount) : createInitialYacht(1, playerCount)
   );
   const [rolling, setRolling] = useState(false);
+  const [showRankings, setShowRankings] = useState(false);
   const [callout, setCallout] = useState<{ id: number; text: string } | null>(null);
   const reportedRef = useRef(initialState?.phase === 'summary' ? initialState.gameId : 0);
   const rollTimerRef = useRef<number | null>(null);
@@ -140,17 +153,38 @@ export function YachtGame({
     if (remoteState.phase === 'summary') {
       reportedRef.current = remoteState.gameId;
     }
-    setState(hydrateYacht(remoteState));
-  }, [remoteSyncKey, remoteState]);
+    const clean = sanitizeYachtState(remoteState, playerCount);
+    setState((prev) => {
+      const opponentRolled =
+        clean.phase === 'playing' &&
+        clean.hasRolled &&
+        (prev.turnIndex !== clean.turnIndex || !prev.hasRolled || clean.rollsLeft < prev.rollsLeft);
+      if (opponentRolled) {
+        sound.play('diceRoll');
+      } else if (
+        clean.lastPick &&
+        (!prev.lastPick ||
+          prev.lastPick.playerIndex !== clean.lastPick.playerIndex ||
+          prev.lastPick.category !== clean.lastPick.category)
+      ) {
+        sound.play('score');
+      }
+      return {
+        ...clean,
+        rollingMask: [...ALL_FALSE],
+        rollSeq: opponentRolled ? prev.rollSeq + 1 : prev.rollSeq,
+      };
+    });
+  }, [remoteSyncKey, remoteState, playerCount]);
 
   useEffect(() => {
     const pending = pendingEmitRef.current;
     if (!pending) return;
     pendingEmitRef.current = null;
     if (!isSpectator && onStateChange && state.phase === 'playing') {
-      onStateChange(toSerializedYacht(state), pending.urgent);
+      onStateChange(toSerializedYacht(state, playerCount), pending.urgent);
     }
-  }, [state, isSpectator, onStateChange]);
+  }, [state, isSpectator, onStateChange, playerCount]);
 
   const feltClass =
     settings.theme === 'teal'
@@ -167,39 +201,50 @@ export function YachtGame({
 
   const triggerRoll = useCallback(
     (overrideRollMask?: boolean[], urgent = true) => {
+      const turnSeat = players[state.turnIndex];
+      if (!turnSeat) return;
+      if (turnSeat.isBot ? !canRunBots : state.turnIndex !== myIndex) return;
+      if (state.phase !== 'playing' || state.rollsLeft <= 0) return;
+      const previewMask = overrideRollMask
+        ? overrideRollMask
+        : state.hasRolled
+          ? state.selectedToRoll
+          : ALL_TRUE;
+      if (!previewMask.some(Boolean)) return;
+
       pendingEmitRef.current = {
-        urgent: (pendingEmitRef.current?.urgent ?? false) || urgent,
+        urgent: (pendingEmitRef.current?.urgent ?? false) || urgent || isMultiplayer,
       };
       setState((prev) => {
-      if (prev.phase !== 'playing' || prev.rollsLeft <= 0) return prev;
-      const mask = overrideRollMask
-        ? overrideRollMask
-        : prev.hasRolled
-          ? prev.selectedToRoll
-          : ALL_TRUE;
-      if (!mask.some(Boolean)) return prev;
+        if (prev.phase !== 'playing' || prev.rollsLeft <= 0) return prev;
+        const mask = overrideRollMask
+          ? overrideRollMask
+          : prev.hasRolled
+            ? prev.selectedToRoll
+            : ALL_TRUE;
+        if (!mask.some(Boolean)) return prev;
 
-      const nextDice = prev.dice.map((d, i) => (mask[i] ? rollDie() : d));
-      return {
-        ...prev,
-        dice: nextDice,
-        selectedToRoll: [...ALL_FALSE],
-        rollingMask: [...mask],
-        rollSeq: prev.rollSeq + 1,
-        rollsLeft: prev.rollsLeft - 1,
-        hasRolled: true,
-      };
-    });
+        const nextDice = prev.dice.map((d, i) => (mask[i] ? rollDie() : d));
+        return {
+          ...prev,
+          dice: nextDice,
+          selectedToRoll: [...ALL_FALSE],
+          rollingMask: [...mask],
+          rollSeq: prev.rollSeq + 1,
+          rollsLeft: prev.rollsLeft - 1,
+          hasRolled: true,
+        };
+      });
 
-    sound.play('diceRoll');
-    setRolling(true);
-    if (rollTimerRef.current) window.clearTimeout(rollTimerRef.current);
-    rollTimerRef.current = window.setTimeout(() => {
-      setRolling(false);
-      setState((prev) => ({ ...prev, rollingMask: [...ALL_FALSE] }));
-    }, ROLL_DURATION_MS);
+      sound.play('diceRoll');
+      setRolling(true);
+      if (rollTimerRef.current) window.clearTimeout(rollTimerRef.current);
+      rollTimerRef.current = window.setTimeout(() => {
+        setRolling(false);
+        setState((prev) => ({ ...prev, rollingMask: [...ALL_FALSE] }));
+      }, ROLL_DURATION_MS);
     },
-    []
+    [players, state.turnIndex, state.phase, state.rollsLeft, state.hasRolled, state.selectedToRoll, canRunBots, myIndex, isMultiplayer]
   );
 
   const toggleSelect = (idx: number) => {
@@ -224,21 +269,28 @@ export function YachtGame({
 
   const pickCategory = useCallback(
     (playerIdx: number, category: YachtCategory) => {
-      if (state.phase !== 'playing' || state.turnIndex !== playerIdx || !state.hasRolled) return;
-      if (state.sheets[playerIdx][category] !== undefined) return;
+      if (rolling || !ALL_CATEGORIES.includes(category)) return;
       const seat = players[playerIdx];
-      const earned = calculateYachtScore(category, state.dice);
+      if (!seat) return;
+      if (seat.isBot ? !canRunBots : playerIdx !== myIndex) return;
+      const currentSheet = state.sheets[playerIdx] ?? {};
+      if (state.phase !== 'playing' || state.turnIndex !== playerIdx || !state.hasRolled) return;
+      if (currentSheet[category] !== undefined) return;
+      const expectedEarned = calculateYachtScore(category, state.dice);
       pendingEmitRef.current = {
-        urgent: (pendingEmitRef.current?.urgent ?? false) || playerIdx === myIndex,
+        urgent: (pendingEmitRef.current?.urgent ?? false) || playerIdx === myIndex || isMultiplayer,
       };
 
       setState((prev) => {
         if (prev.phase !== 'playing' || prev.turnIndex !== playerIdx || !prev.hasRolled) return prev;
-        if (prev.sheets[playerIdx][category] !== undefined) return prev;
+        const prevSheet = prev.sheets[playerIdx] ?? {};
+        if (prevSheet[category] !== undefined) return prev;
+        const earned = calculateYachtScore(category, prev.dice);
 
-        const nextSheets = prev.sheets.map((s, i) =>
-          i === playerIdx ? { ...s, [category]: earned } : s
-        );
+        const nextSheets = Array.from({ length: players.length }, (_, i) => {
+          const base = prev.sheets[i] ?? {};
+          return i === playerIdx ? { ...base, [category]: earned } : base;
+        });
 
         const allDone = nextSheets.every((s) => ALL_CATEGORIES.every((c) => s[c] !== undefined));
         if (allDone) {
@@ -253,7 +305,7 @@ export function YachtGame({
         }
 
         const nextTurn = (playerIdx + 1) % players.length;
-        const nextRound = nextTurn === 0 ? prev.round + 1 : prev.round;
+        const nextRound = Math.min(12, nextTurn === 0 ? prev.round + 1 : prev.round);
 
         return {
           ...prev,
@@ -268,7 +320,7 @@ export function YachtGame({
         };
       });
 
-      if (category === 'yacht' && earned === 50) {
+      if (category === 'yacht' && expectedEarned === 50) {
         sound.play('yacht');
         setCallout({ id: Date.now(), text: `🎉 ${seat.nickname} YACHT! +50` });
         onSystemLog(`${seat.nickname}님이 요트(50점)를 달성했습니다! 🎉`);
@@ -276,35 +328,36 @@ export function YachtGame({
         sound.play('score');
       }
     },
-    [players, myIndex, state.phase, state.turnIndex, state.hasRolled, state.sheets, state.dice, onSystemLog]
+    [rolling, players, myIndex, canRunBots, isMultiplayer, state.phase, state.turnIndex, state.hasRolled, state.sheets, state.dice, onSystemLog]
   );
 
   // Bot turn runner
   useEffect(() => {
     if (paused || state.phase !== 'playing' || rolling) return;
     const seat = players[state.turnIndex];
-    if (!seat || (seat.isMe && !isSpectator)) return;
+    if (!seat || !seat.isBot || !canRunBots) return;
+    const botSheet = state.sheets[state.turnIndex] ?? {};
 
     const timer = window.setTimeout(() => {
       if (!state.hasRolled) {
-        triggerRoll(ALL_TRUE, false);
+        triggerRoll(ALL_TRUE, isMultiplayer);
       } else if (state.rollsLeft > 0) {
-        const keepMask = chooseBotYachtLocks(state.dice, state.sheets[state.turnIndex]);
+        const keepMask = chooseBotYachtLocks(state.dice, botSheet);
         const rerollMask = keepMask.map((keep) => !keep);
         if (!rerollMask.some(Boolean)) {
-          const cat = chooseBotYachtCategory(state.dice, state.sheets[state.turnIndex]);
-          pickCategory(state.turnIndex, cat);
+          const cat = chooseBotYachtCategory(state.dice, botSheet);
+          if (cat) pickCategory(state.turnIndex, cat);
         } else {
-          triggerRoll(rerollMask, false);
+          triggerRoll(rerollMask, isMultiplayer);
         }
       } else {
-        const cat = chooseBotYachtCategory(state.dice, state.sheets[state.turnIndex]);
-        pickCategory(state.turnIndex, cat);
+        const cat = chooseBotYachtCategory(state.dice, botSheet);
+        if (cat) pickCategory(state.turnIndex, cat);
       }
-    }, BOT_DELAY_MS[settings.botSpeed]);
+    }, BOT_DELAY_MS[botSpeed]);
 
     return () => window.clearTimeout(timer);
-  }, [paused, state.phase, state.turnIndex, state.hasRolled, state.rollsLeft, state.dice, state.sheets, rolling, players, isSpectator, settings.botSpeed, triggerRoll, pickCategory]);
+  }, [paused, state.phase, state.turnIndex, state.hasRolled, state.rollsLeft, state.dice, state.sheets, rolling, players, canRunBots, isMultiplayer, botSpeed, triggerRoll, pickCategory]);
 
   // Report summary once
   useEffect(() => {
@@ -312,16 +365,16 @@ export function YachtGame({
     if (reportedRef.current === state.gameId) return;
     reportedRef.current = state.gameId;
 
-    const totals = state.sheets.map((s) => getTotalScore(s));
-    const maxTotal = Math.max(...totals);
+    const totals = players.map((_, i) => getTotalScore(state.sheets[i] ?? {}));
+    const maxTotal = totals.length > 0 ? Math.max(...totals) : 0;
     const winners = totals.filter((t) => t === maxTotal).length;
 
     if (myIndex >= 0) {
-      const myScore = totals[myIndex];
+      const myScore = totals[myIndex] ?? 0;
       const isSolo = players.length === 1;
       const isDraw = !isSolo && myScore === maxTotal && winners > 1;
       const won = isSolo || (myScore === maxTotal && !isDraw);
-      const yachtHitsByMe = state.sheets[myIndex].yacht === 50 ? 1 : 0;
+      const yachtHitsByMe = (state.sheets[myIndex] ?? {}).yacht === 50 ? 1 : 0;
       sound.play(won ? 'win' : 'lose');
       onFinishMatch(
         {
@@ -332,13 +385,13 @@ export function YachtGame({
           yachtHitsByMe,
           playerCount: players.length,
         },
-        toSerializedYacht(state)
+        toSerializedYacht(state, playerCount)
       );
     } else {
       sound.play('win');
       onFinishMatch(null);
     }
-  }, [state, myIndex, players.length, onFinishMatch]);
+  }, [state, myIndex, players, playerCount, onFinishMatch]);
 
   const handleRestart = () => {
     sound.play('join');
@@ -348,12 +401,12 @@ export function YachtGame({
     }
     setRolling(false);
     if (rollTimerRef.current) window.clearTimeout(rollTimerRef.current);
-    setState((prev) => createInitialYacht(prev.gameId + 1, players.length));
+    setState((prev) => createInitialYacht(prev.gameId + 1, playerCount));
   };
 
   const rankings = useMemo(() => {
     return players
-      .map((seat, idx) => ({ seat, idx, total: getTotalScore(state.sheets[idx]) }))
+      .map((seat, idx) => ({ seat, idx, total: getTotalScore(state.sheets[idx] ?? {}) }))
       .sort((a, b) => b.total - a.total);
   }, [players, state.sheets]);
 
@@ -365,7 +418,7 @@ export function YachtGame({
           <div className="text-[12px] text-[#5B7C9E]">{cat.hint}</div>
         </td>
         {players.map((seat, pIdx) => {
-          const val = state.sheets[pIdx][cat.id];
+          const val = (state.sheets[pIdx] ?? {})[cat.id];
           const isTurnCol = state.phase === 'playing' && state.turnIndex === pIdx;
           const canPick = isTurnCol && isMyTurn && state.hasRolled && !rolling && val === undefined;
           const preview =
@@ -415,28 +468,59 @@ export function YachtGame({
     rolling ||
     (state.hasRolled && selectedCount === 0);
 
+  const activeSeat = players[state.turnIndex] ?? players[0];
+
+  if (!activeSeat) {
+    return (
+      <div className="px-panel p-6 text-center space-y-3">
+        <p className="text-sm font-bold text-[#153452]">참가자 정보를 불러오는 중입니다.</p>
+        <button type="button" onClick={onBackToWaiting} className="px-btn h-9 px-4 text-xs font-bold">
+          대기실로
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="relative grid grid-cols-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] gap-3 h-full min-h-0">
       {/* Left: Dice Tray */}
       <section className={`border-2 border-[#23476C] ${feltClass} shadow-[inset_2px_2px_0_rgba(255,255,255,0.22),inset_-2px_-2px_0_rgba(0,0,0,0.25)] p-4 flex flex-col justify-between gap-4 relative overflow-hidden`}>
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white pb-2 border-b border-white/20">
-          <span className="font-bold tabular-nums">라운드 {state.round} / 12</span>
-          <span className="font-bold text-[#FEF08A] whitespace-nowrap">
-            {state.phase === 'summary'
-              ? '경기 종료'
-              : isMyTurn
-                ? '내 차례'
-                : `${players[state.turnIndex]?.nickname} 차례`}
-          </span>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white pb-2 border-b border-white/20">
+            <span className="font-bold tabular-nums">라운드 {state.round} / 12</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-pressed={showRankings}
+                onClick={() => {
+                  sound.play('click');
+                  setShowRankings((v) => !v);
+                }}
+                className="px-btn h-7 px-2.5 text-[12px] font-bold whitespace-nowrap"
+              >
+                {showRankings ? '족보 끄기' : '족보 보기'}
+              </button>
+              <span className="font-bold text-[#FEF08A] whitespace-nowrap">
+                {state.phase === 'summary'
+                  ? '경기 종료'
+                  : isMyTurn
+                    ? '내 차례'
+                    : `${activeSeat.nickname} 차례`}
+              </span>
+            </div>
+          </div>
+          {showRankings && (
+            <HandRankingsPanel game="yacht" onClose={() => setShowRankings(false)} />
+          )}
         </div>
 
-        {/* Active Player Banner */}
-        <div className="flex items-center justify-center gap-2.5 text-white">
-          <AvatarScene avatar={players[state.turnIndex].avatar} style={players[state.turnIndex].avatarStyle} mode="portrait" className="w-10 h-10" />
+        {/* Active Player Banner (1:1 portrait) */}
+        <div className="flex items-center justify-center gap-3 text-white">
+          <AvatarScene avatar={activeSeat.avatar} style={activeSeat.avatarStyle} mode="portrait" />
           <div>
             <p className="text-sm font-bold">
-              {players[state.turnIndex].nickname}
-              {players[state.turnIndex].isMe ? ' (나)' : ''}
+              {activeSeat.nickname}
+              {activeSeat.isMe ? ' (나)' : ''}
             </p>
             <p className="text-xs text-[#D6ECFF] tabular-nums">
               남은 굴림 {state.rollsLeft} / 3
@@ -464,7 +548,7 @@ export function YachtGame({
         <div className="flex flex-col items-center gap-2.5">
           <p className="text-xs text-[#E3F2FF] text-center">
             {isSpectator
-              ? '관전 모드: 봇들의 주사위 선택을 지켜보고 있습니다.'
+              ? '관전 모드: 플레이어들의 주사위 선택을 지켜보고 있습니다.'
               : !isMyTurn
                 ? '상대방이 주사위를 굴리는 중입니다.'
                 : rolling
@@ -563,7 +647,7 @@ export function YachtGame({
                     }`}
                   >
                     <div className="flex flex-col items-center gap-1">
-                      <AvatarScene avatar={seat.avatar} style={seat.avatarStyle} mode="portrait" className="w-5 h-5" />
+                      <PixelAvatar avatar={seat.avatar} className="w-5 h-5" />
                       <OverflowText className="max-w-full text-[12px] [&>span]:mx-auto">
                         {seat.nickname}
                       </OverflowText>
@@ -581,7 +665,7 @@ export function YachtGame({
                     key={seat.id}
                     className="py-1.5 px-1.5 text-center border-r last:border-r-0 border-[#C4DEF6] tabular-nums"
                   >
-                    {getUpperSum(state.sheets[idx])} / 63
+                    {getUpperSum(state.sheets[idx] ?? {})} / 63
                   </td>
                 ))}
               </tr>
@@ -592,7 +676,7 @@ export function YachtGame({
                     key={seat.id}
                     className="py-1.5 px-1.5 text-center border-r last:border-r-0 border-[#C4DEF6] tabular-nums"
                   >
-                    {getUpperBonus(state.sheets[idx]) > 0 ? '+35' : '0'}
+                    {getUpperBonus(state.sheets[idx] ?? {}) > 0 ? '+35' : '0'}
                   </td>
                 ))}
               </tr>
@@ -606,7 +690,7 @@ export function YachtGame({
                     key={seat.id}
                     className="py-2.5 px-1.5 text-center border-r last:border-r-0 border-[#8BB5DC] tabular-nums"
                   >
-                    {getTotalScore(state.sheets[idx])}
+                    {getTotalScore(state.sheets[idx] ?? {})}
                   </td>
                 ))}
               </tr>
@@ -634,7 +718,7 @@ export function YachtGame({
                   >
                     <div className="flex items-center gap-2">
                       <span className="w-5 font-bold tabular-nums">{rIdx + 1}</span>
-                      <AvatarScene avatar={row.seat.avatar} style={row.seat.avatarStyle} mode="portrait" className="w-6 h-6" />
+                      <PixelAvatar avatar={row.seat.avatar} className="w-6 h-6" />
                       <span>
                         {row.seat.nickname}
                         {row.seat.isMe ? ' (나)' : ''}
@@ -644,13 +728,18 @@ export function YachtGame({
                   </li>
                 ))}
               </ol>
-              <div className="flex items-center justify-end gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {!canRematch && !isSpectator && (
+                  <span className="text-xs text-[#4C6E91] mr-auto">방장이 다음 판을 시작합니다</span>
+                )}
                 <button type="button" onClick={onBackToWaiting} className="px-btn h-10 px-4 font-bold">
                   대기실로
                 </button>
-                <button type="button" onClick={handleRestart} className="px-btn-gold h-10 px-5">
-                  다시 하기
-                </button>
+                {canRematch && (
+                  <button type="button" onClick={handleRestart} className="px-btn-gold h-10 px-5">
+                    다시 하기
+                  </button>
+                )}
               </div>
             </div>
           </div>

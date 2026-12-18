@@ -27,16 +27,13 @@ export function PixelSparkle({ className = 'w-4 h-4' }: { className?: string }) 
   );
 }
 
-const AVATAR_PALETTES: Record<
-  AvatarId,
-  { bg: string; ear: string; inner: string; face: string; cheek: string; accent: string }
-> = {
-  cat: { bg: '#FFF1D6', ear: '#F6C28B', inner: '#F79CA8', face: '#FDE2BE', cheek: '#F9A8B8', accent: '#E09F5A' },
-  dog: { bg: '#FDEBD0', ear: '#B97A45', inner: '#9C6233', face: '#F5CBA7', cheek: '#F1948A', accent: '#7E4F26' },
-  rabbit: { bg: '#FDE8F0', ear: '#FFFFFF', inner: '#F9B4C8', face: '#FFFFFF', cheek: '#F9A8C0', accent: '#E28AA8' },
-  bear: { bg: '#EDE0D4', ear: '#8D5B4C', inner: '#C49A84', face: '#A9745B', cheek: '#E5989B', accent: '#6B4235' },
-  penguin: { bg: '#DCF1FF', ear: '#3E6B99', inner: '#6293C2', face: '#FFFFFF', cheek: '#FCA5A5', accent: '#F59E0B' },
-  fox: { bg: '#FFE6D5', ear: '#E8743B', inner: '#4A2C2A', face: '#F28F4E', cheek: '#FDE68A', accent: '#FFFFFF' },
+const AVATAR_BG: Record<AvatarId, string> = {
+  cat: 'bg-[#FFF1D6]',
+  dog: 'bg-[#FDEBD0]',
+  rabbit: 'bg-[#FDE8F0]',
+  bear: 'bg-[#EDE0D4]',
+  penguin: 'bg-[#DCF1FF]',
+  fox: 'bg-[#FFE6D5]',
 };
 
 export function PixelAvatar({
@@ -46,68 +43,156 @@ export function PixelAvatar({
   avatar: AvatarId;
   className?: string;
 }) {
-  const p = AVATAR_PALETTES[avatar] ?? AVATAR_PALETTES.cat;
+  const bg = AVATAR_BG[avatar] ?? AVATAR_BG.cat;
   return (
-    <svg viewBox="0 0 16 16" shapeRendering="crispEdges" className={`${className} shrink-0`} aria-hidden="true">
-      <rect x="0" y="0" width="16" height="16" fill={p.bg} />
-      {/* Ears */}
-      {avatar === 'rabbit' ? (
-        <>
-          <rect x="4" y="1" width="2" height="5" fill="#2A4365" />
-          <rect x="10" y="1" width="2" height="5" fill="#2A4365" />
-          <rect x="4" y="2" width="2" height="4" fill={p.ear} />
-          <rect x="10" y="2" width="2" height="4" fill={p.ear} />
-          <rect x="5" y="2" width="1" height="3" fill={p.inner} />
-          <rect x="10" y="2" width="1" height="3" fill={p.inner} />
-        </>
-      ) : avatar === 'penguin' ? (
-        <>
-          <rect x="4" y="3" width="8" height="2" fill={p.ear} />
-          <rect x="3" y="5" width="10" height="8" fill={p.ear} />
-        </>
-      ) : (
-        <>
-          <rect x="3" y="2" width="3" height="4" fill={p.ear} />
-          <rect x="10" y="2" width="3" height="4" fill={p.ear} />
-          <rect x="4" y="3" width="1" height="2" fill={p.inner} />
-          <rect x="11" y="3" width="1" height="2" fill={p.inner} />
-        </>
-      )}
-      {/* Head */}
-      <rect x="4" y="5" width="8" height="8" fill={p.face} />
-      <rect x="3" y="6" width="10" height="6" fill={avatar === 'penguin' ? p.ear : p.face} />
-      {avatar === 'penguin' && <rect x="4" y="6" width="8" height="6" fill="#FFFFFF" />}
-      {avatar === 'fox' && (
-        <>
-          <rect x="3" y="10" width="3" height="2" fill="#FFFFFF" />
-          <rect x="10" y="10" width="3" height="2" fill="#FFFFFF" />
-          <rect x="5" y="11" width="6" height="2" fill="#FFFFFF" />
-        </>
-      )}
-      {avatar === 'bear' && <rect x="6" y="9" width="4" height="3" fill="#DEC0AC" />}
-      {avatar === 'cat' && (
-        <>
-          <rect x="7" y="5" width="2" height="1" fill={p.accent} />
-          <rect x="3" y="9" width="1" height="1" fill={p.accent} />
-          <rect x="12" y="9" width="1" height="1" fill={p.accent} />
-        </>
-      )}
-      {/* Eyes */}
-      <rect x="5" y="8" width="2" height="2" fill="#1F2937" />
-      <rect x="9" y="8" width="2" height="2" fill="#1F2937" />
-      <rect x="5" y="8" width="1" height="1" fill="#FFFFFF" />
-      <rect x="9" y="8" width="1" height="1" fill="#FFFFFF" />
-      {/* Cheeks */}
-      <rect x="4" y="10" width="1" height="1" fill={p.cheek} />
-      <rect x="11" y="10" width="1" height="1" fill={p.cheek} />
-      {/* Nose / beak */}
-      <rect x="7" y="10" width="2" height="1" fill={avatar === 'penguin' ? '#F59E0B' : '#374151'} />
-      {/* Crisp outer border */}
-      <rect x="0" y="0" width="16" height="1" fill="#3B628A" />
-      <rect x="0" y="15" width="16" height="1" fill="#3B628A" />
-      <rect x="0" y="0" width="1" height="16" fill="#3B628A" />
-      <rect x="15" y="0" width="1" height="16" fill="#3B628A" />
-    </svg>
+    <span
+      className={`${className} ${bg} inline-flex shrink-0 items-center justify-center overflow-hidden border border-[#3B628A] box-border`}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 16 16" shapeRendering="crispEdges" className="w-full h-full">
+        {avatar === 'cat' && (
+          <>
+            {/* Ears */}
+            <rect x="2" y="2" width="3" height="4" fill="#F4C58F" />
+            <rect x="11" y="2" width="3" height="4" fill="#F4C58F" />
+            <rect x="3" y="3" width="1" height="2" fill="#F7A8B8" />
+            <rect x="12" y="3" width="1" height="2" fill="#F7A8B8" />
+            {/* Head */}
+            <rect x="3" y="4" width="10" height="9" fill="#FAD8A8" />
+            <rect x="2" y="6" width="12" height="6" fill="#FAD8A8" />
+            {/* Forehead stripes */}
+            <rect x="7" y="4" width="2" height="2" fill="#D99B58" />
+            <rect x="5" y="4" width="1" height="1" fill="#D99B58" />
+            <rect x="10" y="4" width="1" height="1" fill="#D99B58" />
+            {/* Eyes */}
+            <rect x="5" y="8" width="1" height="2" fill="#233242" />
+            <rect x="10" y="8" width="1" height="2" fill="#233242" />
+            {/* Cheeks */}
+            <rect x="3" y="9" width="2" height="1" fill="#F7A8B8" />
+            <rect x="11" y="9" width="2" height="1" fill="#F7A8B8" />
+            {/* Nose & mouth */}
+            <rect x="7" y="10" width="2" height="1" fill="#E07A8A" />
+            <rect x="6" y="11" width="1" height="1" fill="#8C5A3C" />
+            <rect x="9" y="11" width="1" height="1" fill="#8C5A3C" />
+            {/* Whiskers */}
+            <rect x="1" y="8" width="1" height="1" fill="#8C5A3C" />
+            <rect x="1" y="10" width="1" height="1" fill="#8C5A3C" />
+            <rect x="14" y="8" width="1" height="1" fill="#8C5A3C" />
+            <rect x="14" y="10" width="1" height="1" fill="#8C5A3C" />
+          </>
+        )}
+        {avatar === 'dog' && (
+          <>
+            {/* Floppy ears */}
+            <rect x="1" y="5" width="3" height="6" fill="#C68642" />
+            <rect x="12" y="5" width="3" height="6" fill="#C68642" />
+            {/* Head */}
+            <rect x="3" y="4" width="10" height="9" fill="#F3C178" />
+            <rect x="4" y="3" width="8" height="1" fill="#F3C178" />
+            {/* Muzzle */}
+            <rect x="5" y="9" width="6" height="4" fill="#FFF3DC" />
+            {/* Eyes */}
+            <rect x="5" y="7" width="1" height="2" fill="#2B1E14" />
+            <rect x="10" y="7" width="1" height="2" fill="#2B1E14" />
+            {/* Cheeks */}
+            <rect x="3" y="9" width="2" height="1" fill="#F4A29E" />
+            <rect x="11" y="9" width="2" height="1" fill="#F4A29E" />
+            {/* Nose & tongue */}
+            <rect x="7" y="9" width="2" height="1" fill="#4A2C1A" />
+            <rect x="7" y="11" width="2" height="2" fill="#F27D8D" />
+          </>
+        )}
+        {avatar === 'rabbit' && (
+          <>
+            {/* Long ears */}
+            <rect x="4" y="1" width="2" height="6" fill="#FFFFFF" />
+            <rect x="10" y="1" width="2" height="6" fill="#FFFFFF" />
+            <rect x="4" y="2" width="1" height="4" fill="#F9B4C8" />
+            <rect x="11" y="2" width="1" height="4" fill="#F9B4C8" />
+            {/* Head */}
+            <rect x="3" y="6" width="10" height="8" fill="#FFFFFF" />
+            <rect x="2" y="8" width="12" height="5" fill="#FFFFFF" />
+            {/* Soft outline hint */}
+            <rect x="4" y="14" width="8" height="1" fill="#D8C3D0" />
+            {/* Eyes */}
+            <rect x="5" y="9" width="1" height="2" fill="#4A2639" />
+            <rect x="10" y="9" width="1" height="2" fill="#4A2639" />
+            {/* Cheeks */}
+            <rect x="3" y="11" width="2" height="1" fill="#F9A8C2" />
+            <rect x="11" y="11" width="2" height="1" fill="#F9A8C2" />
+            {/* Nose */}
+            <rect x="7" y="11" width="2" height="1" fill="#E66C90" />
+            <rect x="7" y="12" width="2" height="1" fill="#B87A8E" />
+          </>
+        )}
+        {avatar === 'bear' && (
+          <>
+            {/* Round ears */}
+            <rect x="2" y="3" width="3" height="3" fill="#8B5A3C" />
+            <rect x="11" y="3" width="3" height="3" fill="#8B5A3C" />
+            <rect x="3" y="4" width="1" height="1" fill="#D4A373" />
+            <rect x="12" y="4" width="1" height="1" fill="#D4A373" />
+            {/* Head */}
+            <rect x="3" y="4" width="10" height="9" fill="#9C6644" />
+            <rect x="2" y="6" width="12" height="6" fill="#9C6644" />
+            {/* Muzzle */}
+            <rect x="5" y="8" width="6" height="5" fill="#E6CCB2" />
+            {/* Eyes */}
+            <rect x="5" y="7" width="1" height="1" fill="#23160E" />
+            <rect x="10" y="7" width="1" height="1" fill="#23160E" />
+            {/* Nose & mouth */}
+            <rect x="7" y="9" width="2" height="1" fill="#3D2314" />
+            <rect x="7" y="10" width="2" height="1" fill="#6F452C" />
+            {/* Cheeks */}
+            <rect x="3" y="9" width="1" height="1" fill="#E5989B" />
+            <rect x="12" y="9" width="1" height="1" fill="#E5989B" />
+          </>
+        )}
+        {avatar === 'penguin' && (
+          <>
+            {/* Head */}
+            <rect x="3" y="3" width="10" height="11" fill="#46729D" />
+            <rect x="2" y="5" width="12" height="8" fill="#46729D" />
+            {/* White face patch */}
+            <rect x="4" y="6" width="8" height="7" fill="#FFFFFF" />
+            <rect x="7" y="6" width="2" height="2" fill="#46729D" />
+            {/* Eyes */}
+            <rect x="5" y="8" width="1" height="2" fill="#182B3E" />
+            <rect x="10" y="8" width="1" height="2" fill="#182B3E" />
+            {/* Cheeks */}
+            <rect x="3" y="10" width="2" height="1" fill="#F9B4C2" />
+            <rect x="11" y="10" width="2" height="1" fill="#F9B4C2" />
+            {/* Beak */}
+            <rect x="6" y="10" width="4" height="2" fill="#F59E0B" />
+            <rect x="7" y="12" width="2" height="1" fill="#D97706" />
+          </>
+        )}
+        {avatar === 'fox' && (
+          <>
+            {/* Pointy ears */}
+            <rect x="2" y="2" width="3" height="4" fill="#E76F51" />
+            <rect x="11" y="2" width="3" height="4" fill="#E76F51" />
+            <rect x="2" y="2" width="1" height="1" fill="#4A2511" />
+            <rect x="13" y="2" width="1" height="1" fill="#4A2511" />
+            <rect x="3" y="3" width="1" height="2" fill="#FFF3E6" />
+            <rect x="12" y="3" width="1" height="2" fill="#FFF3E6" />
+            {/* Head */}
+            <rect x="3" y="4" width="10" height="8" fill="#F28444" />
+            <rect x="2" y="6" width="12" height="5" fill="#F28444" />
+            {/* White cheeks & snout */}
+            <rect x="2" y="9" width="4" height="3" fill="#FFF5EA" />
+            <rect x="10" y="9" width="4" height="3" fill="#FFF5EA" />
+            <rect x="5" y="10" width="6" height="3" fill="#FFF5EA" />
+            <rect x="6" y="13" width="4" height="1" fill="#FFF5EA" />
+            {/* Eyes */}
+            <rect x="5" y="7" width="1" height="2" fill="#1F2937" />
+            <rect x="10" y="7" width="1" height="2" fill="#1F2937" />
+            {/* Nose */}
+            <rect x="7" y="11" width="2" height="1" fill="#2B1B12" />
+          </>
+        )}
+      </svg>
+    </span>
   );
 }
 

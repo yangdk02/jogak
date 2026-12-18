@@ -10,9 +10,11 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
+  limit,
   query,
   serverTimestamp,
   setDoc,
@@ -246,6 +248,217 @@ export async function runDirtyDozenSuite() {
     avatarStyle: { background: null, outfit: null, hat: 'spring', prop: null, effect: null },
     updatedAt: serverTimestamp(),
   }));
+
+  // --- Multiplayer Extensions (Rooms, Chat, Turn Gating, Cancel Voting, Forfeit, Settlement) ---
+  const charlie = testEnv.authenticatedContext('charlie', { email: 'c@example.com', email_verified: true }).firestore();
+  await assertSucceeds(setDoc(doc(charlie, 'users', 'charlie'), makeUser('charlie')));
+
+  // Blanket list queries on rooms and lobbyMessages must fail; scoped queries must succeed
+  await assertFails(getDocs(collection(alice, 'rooms')));
+  await assertSucceeds(getDocs(query(collection(alice, 'rooms'), where('isPublic', '==', true), limit(50))));
+  await assertFails(getDocs(collection(alice, 'lobbyMessages')));
+  await assertSucceeds(getDocs(query(collection(alice, 'lobbyMessages'), where('channel', '==', 'lobby'), limit(60))));
+
+  // Lobby chat: valid send succeeds; spoofing senderId or isSystem fails; update/delete fail
+  const lobbyMsgRef = doc(alice, 'lobbyMessages', 'msg_1');
+  await assertSucceeds(setDoc(lobbyMsgRef, {
+    channel: 'lobby', senderId: 'alice', senderName: '하늘조각', senderAvatar: 'cat',
+    text: '안녕하세요', isSystem: false, createdAt: serverTimestamp(),
+  }));
+  await assertFails(setDoc(doc(bob, 'lobbyMessages', 'msg_spoof'), {
+    channel: 'lobby', senderId: 'alice', senderName: '사칭', senderAvatar: 'cat',
+    text: 'spoof', isSystem: false, createdAt: serverTimestamp(),
+  }));
+  await assertFails(setDoc(doc(bob, 'lobbyMessages', 'msg_sys'), {
+    channel: 'lobby', senderId: 'bob', senderName: '안내', senderAvatar: 'cat',
+    text: 'sys', isSystem: true, createdAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(lobbyMsgRef, { text: 'edited' }));
+  await assertFails(deleteDoc(lobbyMsgRef));
+
+  // Shared room creation & anti-griefing
+  const aliceSeat = { id: 'alice', nickname: '하늘조각', avatar: 'cat', isBot: false, isHost: true, isReady: true };
+  const bobSeat = { id: 'bob', nickname: '바다조각', avatar: 'dog', isBot: false, isHost: false, isReady: false };
+  const botSeat = { id: 'bot-1', nickname: '봇1', avatar: 'fox', isBot: true, isHost: false, isReady: true };
+  const roomRefAlice = doc(alice, 'rooms', 'room_mp1');
+  const roomRefBob = doc(bob, 'rooms', 'room_mp1');
+  const roomRefCharlie = doc(charlie, 'rooms', 'room_mp1');
+
+  await assertSucceeds(setDoc(roomRefAlice, {
+    roomId: 'room_mp1', code: '201', title: '친구 요트 방', game: 'yacht', maxPlayers: 3,
+    status: 'waiting', hostId: 'alice', botSpeed: 'normal', allowSpectators: true,
+    isPrivate: false, passwordHash: null, seats: [aliceSeat], participantIds: ['alice'],
+    spectators: [], spectatorIds: [], activeMatchId: null, isPublic: true,
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  }));
+
+  // Non-member cannot read or write room messages
+  await assertFails(getDocs(query(collection(charlie, 'rooms', 'room_mp1', 'messages'), limit(60))));
+  await assertFails(setDoc(doc(charlie, 'rooms', 'room_mp1', 'messages', 'm_out'), {
+    senderId: 'charlie', senderName: '외부인', senderAvatar: 'bear', text: 'hi', isSystem: false, createdAt: serverTimestamp(),
+  }));
+
+  // Bob joins room atomically (self-only)
+  await assertSucceeds(updateDoc(roomRefBob, {
+    seats: [aliceSeat, bobSeat], participantIds: ['alice', 'bob'], updatedAt: serverTimestamp(),
+  }));
+  // Bob cannot kick Alice, hijack hostId, add a bot, or delete the room
+  await assertFails(updateDoc(roomRefBob, {
+    seats: [bobSeat], participantIds: ['bob'], updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(roomRefBob, {
+    hostId: 'bob', updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(roomRefBob, {
+    seats: [aliceSeat, bobSeat, botSeat], updatedAt: serverTimestamp(),
+  }));
+  await assertFails(deleteDoc(roomRefBob));
+  // Host Alice cannot delete room while Bob is still in it
+  await assertFails(deleteDoc(roomRefAlice));
+
+  // Member room chat succeeds; sender spoofing fails
+  await assertSucceeds(setDoc(doc(bob, 'rooms', 'room_mp1', 'messages', 'rm_1'), {
+    senderId: 'bob', senderName: '바다조각', senderAvatar: 'dog', text: '반가워요', isSystem: false, createdAt: serverTimestamp(),
+  }));
+  await assertFails(setDoc(doc(bob, 'rooms', 'room_mp1', 'messages', 'rm_spoof'), {
+    senderId: 'alice', senderName: '하늘조각', senderAvatar: 'cat', text: 'spoof', isSystem: false, createdAt: serverTimestamp(),
+  }));
+  await assertSucceeds(getDocs(query(collection(alice, 'rooms', 'room_mp1', 'messages'), limit(60))));
+
+  // Bob cannot start match (only host can)
+  const mpSeats = [aliceSeat, { ...bobSeat, isReady: true }];
+  const mpInitialState = createInitialGameState('yacht', 2);
+  const mpMatchPayload = {
+    matchId: 'mp-1', ownerId: 'alice', roomCode: '201', roomTitle: '친구 요트 방',
+    game: 'yacht', maxPlayers: 3, status: 'playing', endReason: null,
+    controllerId: 'tab-a', botSpeed: 'normal', revision: 0, seats: mpSeats,
+    gameState: mpInitialState, cancelProposal: null, cancelAttempts: 0,
+    roomId: 'room_mp1', participantIds: ['alice', 'bob'],
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  };
+  await assertFails(updateDoc(roomRefBob, { status: 'playing', activeMatchId: 'mp-1', updatedAt: serverTimestamp() }));
+
+  // Alice starts multiplayer match linked to room_mp1
+  const mpStart = writeBatch(alice);
+  mpStart.set(doc(alice, 'matches', 'mp-1'), mpMatchPayload);
+  mpStart.update(aliceRef, { activeMatchId: 'mp-1', updatedAt: serverTimestamp() });
+  mpStart.update(roomRefAlice, { status: 'playing', activeMatchId: 'mp-1', updatedAt: serverTimestamp() });
+  await assertSucceeds(mpStart.commit());
+
+  // Bob binds activeMatchId; outsider Charlie cannot read match until joining as spectator
+  await assertSucceeds(updateDoc(bobRef, { activeMatchId: 'mp-1', updatedAt: serverTimestamp() }));
+  await assertFails(getDoc(doc(charlie, 'matches', 'mp-1')));
+  await assertSucceeds(updateDoc(roomRefCharlie, {
+    spectators: [{ id: 'charlie', nickname: '관전자', avatar: 'bear' }],
+    spectatorIds: ['charlie'],
+    updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(getDoc(doc(charlie, 'matches', 'mp-1')));
+
+  // Turn gating: turnIndex is 0 (Alice), so Bob cannot write gameState yet
+  const mpRefAlice = doc(alice, 'matches', 'mp-1');
+  const mpRefBob = doc(bob, 'matches', 'mp-1');
+  await assertFails(updateDoc(mpRefBob, {
+    gameState: { ...mpInitialState, rollsLeft: 2 }, revision: 1, updatedAt: serverTimestamp(),
+  }));
+  // Alice hands turn to Bob (turnIndex: 1)
+  const bobTurnState = { ...mpInitialState, turnIndex: 1, rollsLeft: 3 };
+  await assertSucceeds(updateDoc(mpRefAlice, {
+    gameState: bobTurnState, revision: 1, updatedAt: serverTimestamp(),
+  }));
+  // Now Bob can update gameState on his turn, but still cannot claim controllerId
+  await assertFails(updateDoc(mpRefBob, { controllerId: 'tab-b', updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(mpRefBob, {
+    gameState: { ...bobTurnState, rollsLeft: 2 }, revision: 2, updatedAt: serverTimestamp(),
+  }));
+
+  // Cancel proposal: Alice proposes; Bob cannot withdraw or tamper Alice's vote, only cast own vote
+  const mpProposal = { proposedBy: 'alice', reason: '잠시만', votes: { alice: 'accept', bob: 'pending' }, status: 'pending', rejectedBy: null };
+  const proposeBatch = writeBatch(alice);
+  const aliceQuota = (await getDoc(aliceRef)).data()!.cancelQuota;
+  proposeBatch.update(aliceRef, { cancelQuota: { startedAt: aliceQuota.startedAt, used: aliceQuota.used + 1 }, updatedAt: serverTimestamp() });
+  proposeBatch.update(mpRefAlice, { cancelProposal: mpProposal, cancelAttempts: 1, updatedAt: serverTimestamp() });
+  await assertSucceeds(proposeBatch.commit());
+  await assertFails(updateDoc(mpRefBob, { cancelProposal: null, updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(mpRefBob, {
+    cancelProposal: { ...mpProposal, votes: { alice: 'reject', bob: 'accept' } }, updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(updateDoc(mpRefBob, {
+    cancelProposal: { ...mpProposal, votes: { alice: 'accept', bob: 'reject' }, status: 'rejected', rejectedBy: '바다조각' },
+    updatedAt: serverTimestamp(),
+  }));
+
+  // Anti-frame forfeit: Bob cannot forfeit omitting forfeitedBy or naming Alice
+  const badForfeit = writeBatch(bob);
+  badForfeit.update(mpRefBob, { status: 'forfeited', endReason: 'forfeit', updatedAt: serverTimestamp() });
+  badForfeit.update(bobRef, { activeMatchId: null, updatedAt: serverTimestamp() });
+  await assertFails(badForfeit.commit());
+
+  const frameForfeit = writeBatch(bob);
+  frameForfeit.update(mpRefBob, { status: 'forfeited', endReason: 'forfeit', forfeitedBy: 'alice', updatedAt: serverTimestamp() });
+  frameForfeit.update(bobRef, { activeMatchId: null, updatedAt: serverTimestamp() });
+  await assertFails(frameForfeit.commit());
+
+  // Alice concludes match with finished (summary) and resets room to waiting
+  const summaryState = { ...bobTurnState, phase: 'summary' };
+  const mpEnd = writeBatch(alice);
+  mpEnd.update(mpRefAlice, {
+    status: 'finished', endReason: 'completed', gameState: summaryState, revision: 3, updatedAt: serverTimestamp(),
+  });
+  mpEnd.update(roomRefAlice, {
+    status: 'waiting', activeMatchId: null, seats: [aliceSeat, bobSeat], updatedAt: serverTimestamp(),
+  });
+  mpEnd.update(aliceRef, { activeMatchId: null, updatedAt: serverTimestamp() });
+  mpEnd.set(doc(alice, 'users', 'alice', 'history', 'mp-1'), {
+    ownerId: 'alice', matchId: 'mp-1', game: 'yacht', result: 'lose',
+    summary: '요트 패배', detail: '2인 경기', playedAtLabel: '방금', createdAt: serverTimestamp(),
+  });
+  await assertSucceeds(mpEnd.commit());
+
+  // Bob independently settles after match ended and claims +10 win bonus once
+  const bobStatsBefore = (await getDoc(bobRef)).data()!.stats;
+  const bobWalletBefore = (await getDoc(wallet)).data()!;
+  const bobSettle = writeBatch(bob);
+  bobSettle.update(bobRef, {
+    activeMatchId: null,
+    stats: { ...bobStatsBefore, yacht: { ...bobStatsBefore.yacht, games: bobStatsBefore.yacht.games + 1, wins: bobStatsBefore.yacht.wins + 1 } },
+    updatedAt: serverTimestamp(),
+  });
+  bobSettle.set(doc(bob, 'users', 'bob', 'history', 'mp-1'), {
+    ownerId: 'bob', matchId: 'mp-1', game: 'yacht', result: 'win',
+    summary: '요트 승리', detail: '2인 경기', playedAtLabel: '방금', createdAt: serverTimestamp(),
+  });
+  bobSettle.set(wallet, {
+    balance: bobWalletBefore.balance + 10,
+    owned: bobWalletBefore.owned,
+    entry: { kind: 'win', matchId: 'mp-1', recordId: 'mp-1' },
+  });
+  await assertSucceeds(bobSettle.commit());
+
+  // Deleting history cannot replay the +10 win bonus
+  await assertSucceeds(deleteDoc(doc(bob, 'users', 'bob', 'history', 'mp-1')));
+  const replayBatch = writeBatch(bob);
+  replayBatch.set(doc(bob, 'users', 'bob', 'history', 'mp-1'), {
+    ownerId: 'bob', matchId: 'mp-1', game: 'yacht', result: 'win',
+    summary: '요트 승리', detail: '2인 경기', playedAtLabel: '방금', createdAt: serverTimestamp(),
+  });
+  replayBatch.set(wallet, {
+    balance: bobWalletBefore.balance + 20,
+    owned: bobWalletBefore.owned,
+    entry: { kind: 'win', matchId: 'mp-1', recordId: 'mp-1' },
+  });
+  await assertFails(replayBatch.commit());
+
+  // Once Charlie & Bob leave, host Alice can delete the empty room
+  await assertSucceeds(updateDoc(roomRefCharlie, {
+    hostId: 'alice', seats: [aliceSeat, bobSeat], participantIds: ['alice', 'bob'],
+    spectators: [], spectatorIds: [], updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(updateDoc(roomRefBob, {
+    hostId: 'alice', seats: [aliceSeat], participantIds: ['alice'],
+    spectators: [], spectatorIds: [], updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(deleteDoc(roomRefAlice));
 
   await testEnv.cleanup();
 }

@@ -8,6 +8,7 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -21,6 +22,7 @@ import {
 import {
   AvatarId,
   BotSpeed,
+  GAME_META,
   GameType,
   LeaderboardEntry,
   MatchRecord,
@@ -30,11 +32,16 @@ import {
 } from '../types/game';
 import {
   CancelProposal,
+  computeParticipantOutcome,
+  createInitialGameState,
+  isMatchParticipant,
   MatchDoc,
   MatchEndReason,
   MatchStatus,
   MAX_WEEKLY_CANCEL_PROPOSALS,
+  ParticipantOutcome,
   remainingCancelProposals,
+  RoomDoc,
   sanitizeSeat,
   SerializedGameState,
   UserAccountDoc,
@@ -60,13 +67,16 @@ export function sanitizeAvatar(raw: string | null | undefined): AvatarId {
   return VALID_AVATARS.includes(raw as AvatarId) ? (raw as AvatarId) : 'cat';
 }
 
+export function normalizeBotSpeed(raw: unknown, fallback: BotSpeed = 'normal'): BotSpeed {
+  return raw === 'fast' || raw === 'slow' || raw === 'normal' ? raw : fallback;
+}
+
 export function sanitizeSettings(raw?: Partial<UserSettings> | null): UserSettings {
   return {
     sfxEnabled: raw?.sfxEnabled ?? DEFAULT_SETTINGS.sfxEnabled,
     sfxVolume: clampInt(raw?.sfxVolume ?? DEFAULT_SETTINGS.sfxVolume, 0, 100),
     highlightPlayable: raw?.highlightPlayable ?? DEFAULT_SETTINGS.highlightPlayable,
     defaultSort: raw?.defaultSort === 'count' ? 'count' : 'rank',
-    botSpeed: raw?.botSpeed === 'fast' || raw?.botSpeed === 'slow' ? raw.botSpeed : 'normal',
     theme: raw?.theme === 'teal' || raw?.theme === 'lavender' ? raw.theme : 'sky',
   };
 }
@@ -105,12 +115,6 @@ export function sanitizeStats(raw?: Partial<PlayerStats> | null): PlayerStats {
 function generateId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 8);
   return `${prefix}_${Date.now()}_${rand}`;
-}
-
-function generateHistoryRecordId(): string {
-  const inverted = String(Math.max(0, 9999999999999 - Date.now())).padStart(13, '0');
-  const rand = Math.random().toString(36).slice(2, 7);
-  return `rec_${inverted}_${rand}`;
 }
 
 export async function ensureUserAccount(user: User): Promise<UserAccountDoc> {
@@ -253,22 +257,30 @@ export async function purchaseAvatarItem(uid: string, item: AvatarItemId): Promi
   });
 }
 
+export type StartMatchResult =
+  | { match: MatchDoc }
+  | { lockedMatchId: string }
+  | { error: 'room_not_found' | 'not_host' | 'room_not_waiting' | 'not_enough_players' | 'not_all_ready' };
+
 export async function startMatchTransaction(params: {
   uid: string;
+  roomId?: string;
   roomCode: string;
   roomTitle: string;
   game: GameType;
   maxPlayers: number;
   seats: RoomSeat[];
-  initialGameState: SerializedGameState;
+  initialGameState?: SerializedGameState;
+  options?: { roundNumber?: number; prevClasses?: Record<string, string>; gameId?: number };
   controllerId: string;
   botSpeed: BotSpeed;
-}): Promise<{ match: MatchDoc } | { lockedMatchId: string }> {
-  const { uid, roomCode, roomTitle, game, maxPlayers, seats, initialGameState, controllerId } = params;
+  requireAllReady?: boolean;
+}): Promise<StartMatchResult> {
+  const { uid, roomId, roomCode, roomTitle, game, maxPlayers, seats, initialGameState, options, controllerId, requireAllReady = true } = params;
   const matchId = generateId('match');
   const userRef = doc(db, 'users', uid);
   const matchRef = doc(db, 'matches', matchId);
-  const cleanSeats = seats.slice(0, 6).map(sanitizeSeat);
+  const roomRef = roomId ? doc(db, 'rooms', roomId) : null;
   const cleanCode = roomCode.trim().slice(0, 12) || '100';
   const cleanTitle = roomTitle.trim().slice(0, 40) || '보드게임 방';
   const cleanMax = clampInt(maxPlayers, 1, 6);
@@ -276,6 +288,7 @@ export async function startMatchTransaction(params: {
   try {
     return await runTransaction(db, async (tx) => {
       const userSnap = await tx.get(userRef);
+      const roomSnap = roomRef ? await tx.get(roomRef) : null;
       if (!userSnap.exists()) {
         throw new Error('User account document does not exist.');
       }
@@ -284,22 +297,69 @@ export async function startMatchTransaction(params: {
         return { lockedMatchId: userData.activeMatchId };
       }
 
+      let finalSeats = seats.slice(0, 6).map(sanitizeSeat);
+      let finalGame = game;
+      let finalCode = cleanCode;
+      let finalTitle = cleanTitle;
+      let finalMax = cleanMax;
+      let finalBotSpeed = normalizeBotSpeed(params.botSpeed, 'normal');
+
+      if (roomRef) {
+        if (!roomSnap || !roomSnap.exists()) {
+          return { error: 'room_not_found' };
+        }
+        const roomData = roomSnap.data() as RoomDoc;
+        if (roomData.hostId !== uid) {
+          return { error: 'not_host' };
+        }
+        if (roomData.status !== 'waiting' || roomData.activeMatchId !== null) {
+          return { error: 'room_not_waiting' };
+        }
+        finalSeats = roomData.seats.slice(0, 6).map((s) => sanitizeSeat({ ...s }));
+        finalGame = roomData.game;
+        finalCode = roomData.code.trim().slice(0, 12) || cleanCode;
+        finalTitle = roomData.title.trim().slice(0, 40) || cleanTitle;
+        finalMax = clampInt(roomData.maxPlayers, 1, 6);
+        finalBotSpeed = normalizeBotSpeed(roomData.botSpeed, 'normal');
+        const meta = GAME_META[finalGame];
+        if (finalSeats.length < meta.minPlayers) {
+          return { error: 'not_enough_players' };
+        }
+        if (requireAllReady && !finalSeats.every((s) => s.isHost || s.isReady)) {
+          return { error: 'not_all_ready' };
+        }
+      }
+
+      const participantIds = Array.from(
+        new Set(finalSeats.filter((s) => !s.isBot).map((s) => s.id))
+      );
+      if (!participantIds.includes(uid)) {
+        participantIds.unshift(uid);
+      }
+
+      const gameState =
+        !roomRef && initialGameState
+          ? initialGameState
+          : createInitialGameState(finalGame, finalSeats.length, options);
+
       const payload: MatchDoc = {
         matchId,
         ownerId: uid,
-        roomCode: cleanCode,
-        roomTitle: cleanTitle,
-        game,
-        maxPlayers: cleanMax,
+        roomCode: finalCode,
+        roomTitle: finalTitle,
+        game: finalGame,
+        maxPlayers: finalMax,
         status: 'playing',
         endReason: null,
         controllerId,
-        botSpeed: params.botSpeed,
+        botSpeed: finalBotSpeed,
         revision: 0,
-        seats: cleanSeats,
-        gameState: initialGameState,
+        seats: finalSeats,
+        gameState,
         cancelProposal: null,
         cancelAttempts: 0,
+        ...(roomId ? { roomId } : {}),
+        ...(roomId || participantIds.length > 1 ? { participantIds } : {}),
       };
 
       tx.set(matchRef, {
@@ -311,6 +371,13 @@ export async function startMatchTransaction(params: {
         activeMatchId: matchId,
         updatedAt: serverTimestamp(),
       });
+      if (roomRef) {
+        tx.update(roomRef, {
+          status: 'playing',
+          activeMatchId: matchId,
+          updatedAt: serverTimestamp(),
+        });
+      }
       return { match: payload };
     });
   } catch (error) {
@@ -318,10 +385,46 @@ export async function startMatchTransaction(params: {
   }
 }
 
+export type BindGuestMatchResult =
+  | { ok: true; match: MatchDoc }
+  | { ok: false; reason: 'not_found' | 'not_playing' | 'not_participant' | 'locked'; lockedMatchId?: string };
+
+export async function bindGuestActiveMatch(
+  uid: string,
+  matchId: string
+): Promise<BindGuestMatchResult> {
+  const userRef = doc(db, 'users', uid);
+  const matchRef = doc(db, 'matches', matchId);
+  try {
+    return await runTransaction(db, async (tx) => {
+      const userSnap = await tx.get(userRef);
+      const matchSnap = await tx.get(matchRef);
+      if (!matchSnap.exists()) return { ok: false, reason: 'not_found' };
+      const match = matchSnap.data() as MatchDoc;
+      if (match.status !== 'playing') return { ok: false, reason: 'not_playing' };
+      if (!isMatchParticipant(match, uid)) return { ok: false, reason: 'not_participant' };
+      const userData = userSnap.data() as UserAccountDoc | undefined;
+      if (!userData) return { ok: false, reason: 'not_found' };
+      if (userData.activeMatchId === matchId) return { ok: true, match };
+      if (userData.activeMatchId && userData.activeMatchId !== matchId) {
+        return { ok: false, reason: 'locked', lockedMatchId: userData.activeMatchId };
+      }
+      tx.update(userRef, {
+        activeMatchId: matchId,
+        updatedAt: serverTimestamp(),
+      });
+      return { ok: true, match };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
+  }
+}
+
 export async function saveMatchState(
   matchId: string,
   gameState: SerializedGameState,
   expectedRevision: number,
+  uid: string,
   controllerId: string
 ): Promise<number | null> {
   const matchRef = doc(db, 'matches', matchId);
@@ -329,10 +432,14 @@ export async function saveMatchState(
     return await runTransaction(db, async (tx) => {
       const snapshot = await tx.get(matchRef);
       const match = snapshot.data() as MatchDoc | undefined;
-      if (
-        !match || match.status !== 'playing' ||
-        match.controllerId !== controllerId || match.revision !== expectedRevision
-      ) return null;
+      if (!match || match.status !== 'playing' || match.revision !== expectedRevision) {
+        return null;
+      }
+      const isOwner = match.ownerId === uid;
+      if (isOwner && match.controllerId !== controllerId) return null;
+      const turnSeat = match.seats[match.gameState.turnIndex];
+      const isMyTurnHuman = Boolean(turnSeat && !turnSeat.isBot && turnSeat.id === uid);
+      if (!isOwner && !isMyTurnHuman) return null;
 
       const revision = clampInt(match.revision + 1, 0, 1000000);
       tx.update(matchRef, { gameState, revision, updatedAt: serverTimestamp() });
@@ -360,12 +467,50 @@ export async function claimMatchControl(matchId: string, controllerId: string): 
   }
 }
 
+export async function updateMatchBotSpeed(
+  matchId: string,
+  uid: string,
+  controllerId: string,
+  botSpeed: BotSpeed
+): Promise<boolean> {
+  const cleanSpeed = normalizeBotSpeed(botSpeed, 'normal');
+  const matchRef = doc(db, 'matches', matchId);
+  try {
+    return await runTransaction(db, async (tx) => {
+      const snap = await tx.get(matchRef);
+      if (!snap.exists()) return false;
+      const match = snap.data() as MatchDoc;
+      if (match.status !== 'playing' || match.ownerId !== uid) return false;
+      if (match.controllerId !== controllerId) return false;
+      const roomRef = match.roomId ? doc(db, 'rooms', match.roomId) : null;
+      const roomSnap = roomRef ? await tx.get(roomRef) : null;
+      tx.update(matchRef, {
+        botSpeed: cleanSpeed,
+        updatedAt: serverTimestamp(),
+      });
+      if (roomRef && roomSnap?.exists()) {
+        const roomData = roomSnap.data() as RoomDoc;
+        if (roomData.hostId === uid) {
+          tx.update(roomRef, {
+            botSpeed: cleanSpeed,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      return true;
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `matches/${matchId}`);
+  }
+}
+
 export class MatchControlLostError extends Error {}
 export class CancelProposalLimitError extends Error {}
 
 export async function updateCancelProposal(
   matchId: string,
   cancelProposal: CancelProposal | null,
+  uid: string,
   controllerId: string,
   newProposal = false
 ): Promise<void> {
@@ -374,12 +519,15 @@ export async function updateCancelProposal(
     await runTransaction(db, async (tx) => {
       const snapshot = await tx.get(matchRef);
       const match = snapshot.data() as MatchDoc | undefined;
-      if (!match || match.status !== 'playing' || match.controllerId !== controllerId) {
+      if (!match || match.status !== 'playing' || !isMatchParticipant(match, uid)) {
+        throw new MatchControlLostError();
+      }
+      if (match.ownerId === uid && match.controllerId !== controllerId) {
         throw new MatchControlLostError();
       }
       if (newProposal) {
         if (match.cancelProposal?.status === 'pending') throw new MatchControlLostError();
-        const userRef = doc(db, 'users', match.ownerId);
+        const userRef = doc(db, 'users', uid);
         const user = (await tx.get(userRef)).data() as UserAccountDoc | undefined;
         const quota = user?.cancelQuota;
         const remaining = remainingCancelProposals(quota);
@@ -392,8 +540,17 @@ export async function updateCancelProposal(
           },
           updatedAt: serverTimestamp(),
         });
-      } else if (match.cancelProposal?.status !== 'pending') {
-        throw new MatchControlLostError();
+      } else {
+        if (match.cancelProposal?.status !== 'pending') {
+          throw new MatchControlLostError();
+        }
+        if (
+          cancelProposal === null &&
+          match.cancelProposal.proposedBy !== uid &&
+          match.ownerId !== uid
+        ) {
+          throw new MatchControlLostError();
+        }
       }
       tx.update(matchRef, {
         cancelProposal: cancelProposal
@@ -424,8 +581,10 @@ export async function concludeMatchTransaction(params: {
   cancelProposal?: CancelProposal | null;
   cancelAttempts?: number;
   revision?: number;
+  forfeitedBy?: string;
   controllerId: string;
   nextStats?: PlayerStats;
+  deriveStats?: (freshStats: PlayerStats) => PlayerStats;
   historyEntry?: {
     game: GameType;
     result: MatchRecord['result'];
@@ -433,7 +592,7 @@ export async function concludeMatchTransaction(params: {
     detail: string;
     playedAtLabel: string;
   };
-}): Promise<{ alreadyConcluded: boolean; recordId?: string; avatarPoints?: number }> {
+}): Promise<{ alreadyConcluded: boolean; recordId?: string; avatarPoints?: number; appliedStats?: PlayerStats }> {
   const {
     uid,
     matchId,
@@ -443,8 +602,10 @@ export async function concludeMatchTransaction(params: {
     cancelProposal,
     cancelAttempts,
     revision,
+    forfeitedBy,
     controllerId,
     nextStats,
+    deriveStats,
     historyEntry,
   } = params;
 
@@ -463,22 +624,43 @@ export async function concludeMatchTransaction(params: {
       if (matchData.status !== 'playing') {
         return { alreadyConcluded: true };
       }
-      if (matchData.controllerId !== controllerId || userSnap.data().activeMatchId !== matchId) {
+      const isOwner = matchData.ownerId === uid;
+      if (!isMatchParticipant(matchData, uid)) {
+        throw new MatchControlLostError();
+      }
+      if (isOwner && matchData.controllerId !== controllerId) {
+        throw new MatchControlLostError();
+      }
+      const userData = userSnap.data() as UserAccountDoc;
+      if (userData.activeMatchId !== matchId) {
         throw new MatchControlLostError();
       }
 
+      const freshStats = sanitizeStats(userData.stats);
+      const resolvedNextStats = deriveStats ? deriveStats(freshStats) : nextStats;
+      const lbSnap = resolvedNextStats ? await tx.get(lbRef) : null;
+
+      const roomRef = matchData.roomId ? doc(db, 'rooms', matchData.roomId) : null;
+      const roomSnap = roomRef ? await tx.get(roomRef) : null;
+
       const walletRef = doc(userRef, 'avatarWallet', 'current');
-      const earnsAvatarPoints = status === 'finished' && historyEntry?.result === 'win' && matchData.seats.length > 1;
-      const rewardWallet = earnsAvatarPoints
+      const earnsAvatarPoints =
+        status === 'finished' && historyEntry?.result === 'win' && matchData.seats.length > 1;
+      const recRef = doc(db, 'users', uid, 'history', matchId);
+      const recSnap = historyEntry ? await tx.get(recRef) : null;
+      const rewardWallet = earnsAvatarPoints && !recSnap?.exists()
         ? readAvatarWallet((await tx.get(walletRef)).data() as AvatarWallet | undefined)
         : null;
+
       const matchPatch: Record<string, unknown> = {
         status,
         endReason,
-        controllerId,
         updatedAt: serverTimestamp(),
       };
       if (gameState !== undefined) matchPatch.gameState = gameState;
+      if (forfeitedBy !== undefined && status === 'forfeited') {
+        matchPatch.forfeitedBy = forfeitedBy;
+      }
       if (cancelProposal !== undefined) {
         matchPatch.cancelProposal = cancelProposal
           ? {
@@ -503,24 +685,41 @@ export async function concludeMatchTransaction(params: {
 
       tx.update(matchRef, matchPatch);
 
+      if (roomRef && roomSnap && roomSnap.exists()) {
+        const roomData = roomSnap.data() as RoomDoc;
+        if (roomData.status === 'playing' && roomData.activeMatchId === matchId) {
+          tx.update(roomRef, {
+            status: 'waiting',
+            activeMatchId: null,
+            seats: roomData.seats.map((s) =>
+              s.isHost || s.isBot ? { ...s, isReady: true } : { ...s, isReady: false }
+            ),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
       const userPatch: Record<string, unknown> = {
         activeMatchId: null,
         updatedAt: serverTimestamp(),
       };
-      if (nextStats) {
-        const cleanStats = sanitizeStats(nextStats);
+      let appliedStats: PlayerStats | undefined;
+      if (resolvedNextStats) {
+        const cleanStats = sanitizeStats(resolvedNextStats);
+        appliedStats = cleanStats;
         userPatch.stats = cleanStats;
-        tx.update(lbRef, {
-          stats: cleanStats,
-          updatedAt: serverTimestamp(),
-        });
+        if (lbSnap?.exists()) {
+          tx.update(lbRef, {
+            stats: cleanStats,
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
       tx.update(userRef, userPatch);
 
       let recordId: string | undefined;
-      if (historyEntry) {
-        recordId = generateHistoryRecordId();
-        const recRef = doc(db, 'users', uid, 'history', recordId);
+      if (historyEntry && !recSnap?.exists()) {
+        recordId = matchId;
         tx.set(recRef, {
           ownerId: uid,
           matchId,
@@ -540,11 +739,113 @@ export async function concludeMatchTransaction(params: {
         });
       }
 
-      return { alreadyConcluded: false, recordId, avatarPoints: rewardWallet ? AVATAR_WIN_BONUS : undefined };
+      return {
+        alreadyConcluded: false,
+        recordId,
+        avatarPoints: rewardWallet && recordId ? AVATAR_WIN_BONUS : undefined,
+        appliedStats,
+      };
     });
   } catch (error) {
     if (error instanceof MatchControlLostError) throw error;
     handleFirestoreError(error, OperationType.UPDATE, `matches/${matchId}`);
+  }
+}
+
+export async function settleParticipantMatchTransaction(params: {
+  uid: string;
+  matchId: string;
+  playedAtLabel: string;
+  localCounts?: { revolutions?: number; bombs?: number };
+}): Promise<{
+  settled: boolean;
+  record?: MatchRecord;
+  outcome?: ParticipantOutcome;
+  avatarPoints?: number;
+}> {
+  const { uid, matchId, playedAtLabel, localCounts } = params;
+  const userRef = doc(db, 'users', uid);
+  const matchRef = doc(db, 'matches', matchId);
+  const lbRef = doc(db, 'leaderboard', uid);
+  const recRef = doc(db, 'users', uid, 'history', matchId);
+  const walletRef = doc(userRef, 'avatarWallet', 'current');
+
+  try {
+    return await runTransaction(db, async (tx) => {
+      const matchSnap = await tx.get(matchRef);
+      const userSnap = await tx.get(userRef);
+      if (!matchSnap.exists() || !userSnap.exists()) return { settled: false };
+      const match = matchSnap.data() as MatchDoc;
+      if (match.status === 'playing') return { settled: false };
+      if (!isMatchParticipant(match, uid)) return { settled: false };
+      const userData = userSnap.data() as UserAccountDoc;
+      if (userData.activeMatchId !== matchId) return { settled: false };
+
+      const recSnap = await tx.get(recRef);
+      const outcome = computeParticipantOutcome(match, uid, sanitizeStats(userData.stats), localCounts);
+      const lbSnap = outcome.nextStats ? await tx.get(lbRef) : null;
+      const rewardWallet = outcome.earnsAvatarWin && !recSnap.exists()
+        ? readAvatarWallet((await tx.get(walletRef)).data() as AvatarWallet | undefined)
+        : null;
+
+      const userPatch: Record<string, unknown> = {
+        activeMatchId: null,
+        updatedAt: serverTimestamp(),
+      };
+      if (outcome.nextStats) {
+        const cleanStats = sanitizeStats(outcome.nextStats);
+        userPatch.stats = cleanStats;
+        if (lbSnap?.exists()) {
+          tx.update(lbRef, {
+            stats: cleanStats,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      tx.update(userRef, userPatch);
+
+      let record: MatchRecord | undefined;
+      if (!recSnap.exists()) {
+        const summary = outcome.summary.trim().slice(0, 80) || '경기 종료';
+        const detail = outcome.detail.trim().slice(0, 120);
+        const label = playedAtLabel.trim().slice(0, 32) || '방금';
+        tx.set(recRef, {
+          ownerId: uid,
+          matchId,
+          game: match.game,
+          result: outcome.result,
+          summary,
+          detail,
+          playedAtLabel: label,
+          createdAt: serverTimestamp(),
+        });
+        record = {
+          id: matchId,
+          game: match.game,
+          result: outcome.result,
+          summary,
+          detail,
+          playedAt: label,
+        };
+      }
+
+      if (rewardWallet && record) {
+        tx.set(walletRef, {
+          ...rewardWallet,
+          balance: rewardWallet.balance + AVATAR_WIN_BONUS,
+          entry: { kind: 'win', matchId, recordId: matchId },
+        });
+      }
+
+      return {
+        settled: true,
+        record,
+        outcome,
+        avatarPoints: rewardWallet && record ? AVATAR_WIN_BONUS : undefined,
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
   }
 }
 
@@ -556,16 +857,21 @@ export async function fetchUserHistory(uid: string): Promise<MatchRecord[]> {
     return snap.docs
       .map((d) => {
         const data = d.data();
+        const createdAt = data.createdAt as Timestamp | undefined;
         return {
-          id: d.id,
-          game: data.game as GameType,
-          result: data.result as MatchRecord['result'],
-          summary: String(data.summary ?? ''),
-          detail: String(data.detail ?? ''),
-          playedAt: String(data.playedAtLabel ?? ''),
+          record: {
+            id: d.id,
+            game: data.game as GameType,
+            result: data.result as MatchRecord['result'],
+            summary: String(data.summary ?? ''),
+            detail: String(data.detail ?? ''),
+            playedAt: String(data.playedAtLabel ?? ''),
+          },
+          createdMs: typeof createdAt?.toMillis === 'function' ? createdAt.toMillis() : 0,
         };
       })
-      .sort((a, b) => a.id.localeCompare(b.id));
+      .sort((a, b) => b.createdMs - a.createdMs || a.record.id.localeCompare(b.record.id))
+      .map((item) => item.record);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -596,18 +902,45 @@ export async function resetUserStatsAndHistory(uid: string): Promise<void> {
   try {
     const q = query(collection(db, 'users', uid, 'history'), where('ownerId', '==', uid), limit(30));
     const snap = await getDocs(q);
+    const lbRef = doc(db, 'leaderboard', uid);
+    const lbSnap = await getDoc(lbRef);
     const batch = writeBatch(db);
     snap.docs.forEach((d) => batch.delete(d.ref));
     batch.update(doc(db, 'users', uid), {
       stats: cleanStats,
       updatedAt: serverTimestamp(),
     });
-    batch.update(doc(db, 'leaderboard', uid), {
-      stats: cleanStats,
-      updatedAt: serverTimestamp(),
-    });
+    if (lbSnap.exists()) {
+      batch.update(lbRef, {
+        stats: cleanStats,
+        updatedAt: serverTimestamp(),
+      });
+    }
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
+  }
+}
+
+export async function deleteDummyLeaderboardEntries(
+  adminUid: string,
+  allowedNicknames: string[]
+): Promise<number> {
+  const allowed = new Set(allowedNicknames.map((n) => n.trim().toLowerCase()));
+  try {
+    const q = query(collection(db, 'leaderboard'), where('isPublic', '==', true), limit(100));
+    const snap = await getDocs(q);
+    const toDelete = snap.docs.filter((d) => {
+      if (d.id === adminUid) return false;
+      const nick = String(d.data().nickname ?? '').trim().toLowerCase();
+      return !allowed.has(nick);
+    });
+    if (toDelete.length === 0) return 0;
+    const batch = writeBatch(db);
+    toDelete.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+    return toDelete.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, 'leaderboard');
   }
 }

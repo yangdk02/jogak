@@ -1,4 +1,4 @@
-import { DEFAULT_PROFILE, DEFAULT_SETTINGS, INITIAL_HISTORY } from '../data/seed';
+import { DEFAULT_PROFILE, DEFAULT_SETTINGS } from '../data/seed';
 import { MatchRecord, UserProfile, UserSettings } from '../types/game';
 
 const KEYS = {
@@ -48,7 +48,13 @@ export function saveProfile(profile: UserProfile) {
 
 export function loadSettings(): UserSettings {
   const saved = safeRead<Partial<UserSettings>>(KEYS.settings, {});
-  return { ...DEFAULT_SETTINGS, ...saved };
+  return {
+    sfxEnabled: saved.sfxEnabled ?? DEFAULT_SETTINGS.sfxEnabled,
+    sfxVolume: typeof saved.sfxVolume === 'number' ? saved.sfxVolume : DEFAULT_SETTINGS.sfxVolume,
+    highlightPlayable: saved.highlightPlayable ?? DEFAULT_SETTINGS.highlightPlayable,
+    defaultSort: saved.defaultSort === 'count' ? 'count' : 'rank',
+    theme: saved.theme === 'teal' || saved.theme === 'lavender' ? saved.theme : 'sky',
+  };
 }
 
 export function saveSettings(settings: UserSettings) {
@@ -57,7 +63,7 @@ export function saveSettings(settings: UserSettings) {
 
 export function loadHistory(): MatchRecord[] {
   const saved = safeRead<MatchRecord[] | null>(KEYS.history, null);
-  return Array.isArray(saved) ? saved : INITIAL_HISTORY;
+  return Array.isArray(saved) ? saved : [];
 }
 
 export function saveHistory(history: MatchRecord[]) {

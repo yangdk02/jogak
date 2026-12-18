@@ -1,8 +1,19 @@
 import { Timestamp } from 'firebase/firestore';
-import { DaifugoPile, dealDaifugo } from '../engines/daifugo';
+import { DaifugoPile, dealDaifugo, getDaifugoClasses } from '../engines/daifugo';
 import { dealDoudizhu, DoudizhuPile } from '../engines/doudizhu';
-import { getTotalScore, YachtCategory, YachtScoreSheet } from '../engines/yacht';
-import { AvatarId, Card, GameType, PlayerStats, RoomSeat, UserSettings } from './game';
+import { ALL_CATEGORIES, getTotalScore, YachtCategory, YachtScoreSheet } from '../engines/yacht';
+import {
+  AvatarId,
+  BotSpeed,
+  Card,
+  GameType,
+  MatchRecord,
+  PlayerStats,
+  RoomSeat,
+  RoomStatus,
+  Spectator,
+  UserSettings,
+} from './game';
 import { AvatarStyle, sanitizeAvatarStyle } from './avatar';
 
 export type MatchStatus = 'playing' | 'finished' | 'forfeited' | 'cancelled';
@@ -27,6 +38,47 @@ export interface StoredSeat {
   isBot: boolean;
   isHost: boolean;
   isReady: boolean;
+}
+
+export interface StoredSpectator {
+  id: string;
+  nickname: string;
+  avatar: AvatarId;
+}
+
+export interface RoomDoc {
+  roomId: string;
+  code: string;
+  title: string;
+  game: GameType;
+  maxPlayers: number;
+  status: RoomStatus;
+  hostId: string;
+  botSpeed: BotSpeed;
+  allowSpectators: boolean;
+  isPrivate: boolean;
+  passwordHash: string | null;
+  seats: StoredSeat[];
+  participantIds: string[];
+  spectators: StoredSpectator[];
+  spectatorIds: string[];
+  activeMatchId: string | null;
+  isPublic: true;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface RoomMessageDoc {
+  senderId: string;
+  senderName: string;
+  senderAvatar: AvatarId | null;
+  text: string;
+  isSystem: boolean;
+  createdAt?: Timestamp | null;
+}
+
+export interface LobbyMessageDoc extends RoomMessageDoc {
+  channel: 'lobby';
 }
 
 export interface DaifugoRuntimeState {
@@ -114,7 +166,10 @@ export type SerializedGameState =
   | SerializedYachtState;
 
 export interface MatchDoc {
-  botSpeed?: UserSettings['botSpeed'];
+  botSpeed?: BotSpeed;
+  roomId?: string;
+  participantIds?: string[];
+  forfeitedBy?: string | null;
   matchId: string;
   ownerId: string;
   roomCode: string;
@@ -131,6 +186,31 @@ export interface MatchDoc {
   cancelAttempts: number;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
+}
+
+export function isMultiplayerMatch(match: Pick<MatchDoc, 'seats' | 'participantIds'>): boolean {
+  if (match.participantIds && match.participantIds.length > 1) return true;
+  return match.seats.filter((s) => !s.isBot).length > 1;
+}
+
+export function isSoloOrBotOnlyMatch(match: Pick<MatchDoc, 'seats' | 'participantIds'>): boolean {
+  return !isMultiplayerMatch(match);
+}
+
+export function isMatchParticipant(
+  match: Pick<MatchDoc, 'ownerId' | 'seats' | 'participantIds'>,
+  uid: string
+): boolean {
+  if (match.ownerId === uid) return true;
+  if (match.participantIds?.includes(uid)) return true;
+  return match.seats.some((s) => !s.isBot && s.id === uid);
+}
+
+export function hydrateSpectators(spectators: StoredSpectator[], uid: string): Spectator[] {
+  return spectators.map((s) => ({
+    ...s,
+    isMe: s.id === uid,
+  }));
 }
 
 export interface UserAccountDoc {
@@ -151,7 +231,8 @@ export const MAX_WEEKLY_CANCEL_PROPOSALS = 2;
 export const CANCEL_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function remainingCancelProposals(quota: UserAccountDoc['cancelQuota'], now = Date.now()): number {
-  if (!quota || now >= quota.startedAt.toMillis() + CANCEL_WINDOW_MS) return MAX_WEEKLY_CANCEL_PROPOSALS;
+  if (!quota || typeof quota.startedAt?.toMillis !== 'function') return MAX_WEEKLY_CANCEL_PROPOSALS;
+  if (now >= quota.startedAt.toMillis() + CANCEL_WINDOW_MS) return MAX_WEEKLY_CANCEL_PROPOSALS;
   return Math.max(0, MAX_WEEKLY_CANCEL_PROPOSALS - quota.used);
 }
 
@@ -187,12 +268,19 @@ function cleanCard(c: Card): Card {
   return { id: c.id, suit: c.suit, value: c.value, label: c.label };
 }
 
-function cleanYachtSheet(sheet: YachtScoreSheet): YachtScoreSheet {
+function clampNum(val: number, min: number, max: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return min;
+  return Math.min(max, Math.max(min, Math.round(val)));
+}
+
+function cleanYachtSheet(sheet: YachtScoreSheet | null | undefined): YachtScoreSheet {
   const out: YachtScoreSheet = {};
+  if (!sheet || typeof sheet !== 'object') return out;
   (Object.keys(sheet) as YachtCategory[]).forEach((k) => {
+    if (!ALL_CATEGORIES.includes(k)) return;
     const val = sheet[k];
     if (typeof val === 'number' && Number.isFinite(val)) {
-      out[k] = Math.round(val);
+      out[k] = clampNum(val, 0, 50);
     }
   });
   return out;
@@ -200,124 +288,154 @@ function cleanYachtSheet(sheet: YachtScoreSheet): YachtScoreSheet {
 
 export function serializeDaifugo(state: DaifugoRuntimeState): SerializedDaifugoState {
   const handsMap: Record<string, Card[]> = {};
+  const seatCount = Math.max(1, state.hands.length);
   state.hands.forEach((h, i) => {
-    handsMap[String(i)] = h.map(cleanCard);
+    handsMap[String(i)] = Array.isArray(h) ? h.map(cleanCard) : [];
   });
   return {
-    roundNumber: state.roundNumber,
+    roundNumber: clampNum(state.roundNumber, 1, 1000),
     hands: handsMap,
-    turnIndex: state.turnIndex,
+    turnIndex: clampNum(state.turnIndex, 0, seatCount - 1),
     pile: state.pile
       ? {
           cards: state.pile.cards.map(cleanCard),
           count: state.pile.count,
           strength: state.pile.strength,
           baseValue: state.pile.baseValue,
-          ownerIndex: state.pile.ownerIndex,
-          ownerName: state.pile.ownerName.slice(0, 24),
+          ownerIndex: clampNum(state.pile.ownerIndex, 0, seatCount - 1),
+          ownerName: String(state.pile.ownerName ?? '').slice(0, 24),
         }
       : null,
-    passed: [...state.passed],
-    finishOrder: [...state.finishOrder],
-    reversed: state.reversed,
-    revolutionsByMe: state.revolutionsByMe,
-    lastAction: state.lastAction.map((a) => a.slice(0, 40)),
-    phase: state.phase,
-    classes: { ...state.classes },
+    passed: Array.from({ length: seatCount }, (_, i) => Boolean(state.passed?.[i])),
+    finishOrder: Array.isArray(state.finishOrder) ? [...state.finishOrder] : [],
+    reversed: Boolean(state.reversed),
+    revolutionsByMe: clampNum(state.revolutionsByMe, 0, 50),
+    lastAction: Array.from({ length: seatCount }, (_, i) => String(state.lastAction?.[i] ?? '').slice(0, 40)),
+    phase: state.phase === 'summary' ? 'summary' : 'playing',
+    classes: { ...(state.classes ?? {}) },
   };
 }
 
 export function deserializeDaifugo(raw: SerializedDaifugoState, seatCount: number): DaifugoRuntimeState {
+  const count = Math.max(1, seatCount);
   const hands: Card[][] = [];
-  for (let i = 0; i < seatCount; i++) {
+  for (let i = 0; i < count; i++) {
     hands.push((raw.hands?.[String(i)] ?? []).map(cleanCard));
   }
   return {
-    roundNumber: raw.roundNumber,
+    roundNumber: clampNum(raw.roundNumber ?? 1, 1, 1000),
     hands,
-    turnIndex: raw.turnIndex,
-    pile: raw.pile ? { ...raw.pile, cards: raw.pile.cards.map(cleanCard) } : null,
-    passed: [...raw.passed],
-    finishOrder: [...raw.finishOrder],
+    turnIndex: clampNum(raw.turnIndex ?? 0, 0, count - 1),
+    pile: raw.pile ? { ...raw.pile, cards: (raw.pile.cards ?? []).map(cleanCard) } : null,
+    passed: Array.from({ length: count }, (_, i) => Boolean(raw.passed?.[i])),
+    finishOrder: Array.isArray(raw.finishOrder) ? [...raw.finishOrder] : [],
     reversed: Boolean(raw.reversed),
-    revolutionsByMe: raw.revolutionsByMe ?? 0,
-    lastAction: [...raw.lastAction],
-    phase: raw.phase,
+    revolutionsByMe: clampNum(raw.revolutionsByMe ?? 0, 0, 50),
+    lastAction: Array.from({ length: count }, (_, i) => String(raw.lastAction?.[i] ?? '')),
+    phase: raw.phase === 'summary' ? 'summary' : 'playing',
     classes: { ...(raw.classes ?? {}) },
   };
 }
 
+function normalizeBid(v: unknown): number | null {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+  return clampNum(v, 0, 3);
+}
+
 export function serializeDoudizhu(state: DoudizhuRuntimeState): SerializedDoudizhuState {
   return {
-    gameId: state.gameId,
-    phase: state.phase,
+    gameId: clampNum(state.gameId, 0, 10000),
+    phase: state.phase === 'playing' || state.phase === 'summary' ? state.phase : 'bidding',
     hands: {
-      '0': state.hands[0].map(cleanCard),
-      '1': state.hands[1].map(cleanCard),
-      '2': state.hands[2].map(cleanCard),
+      '0': (state.hands?.[0] ?? []).map(cleanCard),
+      '1': (state.hands?.[1] ?? []).map(cleanCard),
+      '2': (state.hands?.[2] ?? []).map(cleanCard),
     },
-    kitty: state.kitty.map(cleanCard),
-    turnIndex: state.turnIndex,
-    bids: [...state.bids],
-    highBid: state.highBid,
-    highBidder: state.highBidder,
-    bidCount: state.bidCount,
-    landlordIndex: state.landlordIndex,
-    multiplier: state.multiplier,
-    pile: state.pile
-      ? {
-          cards: state.pile.cards.map(cleanCard),
-          eval: { ...state.pile.eval },
-          ownerIndex: state.pile.ownerIndex,
-          ownerName: state.pile.ownerName.slice(0, 24),
-        }
-      : null,
-    passStreak: state.passStreak,
-    lastAction: state.lastAction.map((a) => a.slice(0, 40)),
-    bombsByMe: state.bombsByMe,
-    winnerIndex: state.winnerIndex,
+    kitty: (state.kitty ?? []).map(cleanCard),
+    turnIndex: clampNum(state.turnIndex, 0, 2),
+    bids: [0, 1, 2].map((i) => normalizeBid(state.bids?.[i])),
+    highBid: clampNum(state.highBid, 0, 3),
+    highBidder: clampNum(state.highBidder, -1, 2),
+    bidCount: clampNum(state.bidCount, 0, 3),
+    landlordIndex: clampNum(state.landlordIndex, -1, 2),
+    multiplier: clampNum(state.multiplier, 1, 1048576),
+    pile:
+      state.pile && state.pile.eval
+        ? {
+            cards: (state.pile.cards ?? []).map(cleanCard),
+            eval: { ...state.pile.eval },
+            ownerIndex: clampNum(state.pile.ownerIndex, 0, 2),
+            ownerName: String(state.pile.ownerName ?? '').slice(0, 24),
+          }
+        : null,
+    passStreak: clampNum(state.passStreak, 0, 3),
+    lastAction: [0, 1, 2].map((i) => String(state.lastAction?.[i] ?? '').slice(0, 40)),
+    bombsByMe: clampNum(state.bombsByMe, 0, 20),
+    winnerIndex:
+      typeof state.winnerIndex === 'number' && Number.isFinite(state.winnerIndex)
+        ? clampNum(state.winnerIndex, 0, 2)
+        : null,
   };
 }
 
 export function deserializeDoudizhu(raw: SerializedDoudizhuState): DoudizhuRuntimeState {
   return {
-    gameId: raw.gameId,
-    phase: raw.phase,
+    gameId: clampNum(raw.gameId ?? 1, 0, 10000),
+    phase: raw.phase === 'playing' || raw.phase === 'summary' ? raw.phase : 'bidding',
     hands: [
       (raw.hands?.['0'] ?? []).map(cleanCard),
       (raw.hands?.['1'] ?? []).map(cleanCard),
       (raw.hands?.['2'] ?? []).map(cleanCard),
     ],
     kitty: (raw.kitty ?? []).map(cleanCard),
-    turnIndex: raw.turnIndex,
-    bids: [...raw.bids],
-    highBid: raw.highBid,
-    highBidder: raw.highBidder,
-    bidCount: raw.bidCount,
-    landlordIndex: raw.landlordIndex,
-    multiplier: raw.multiplier,
-    pile: raw.pile
-      ? { ...raw.pile, cards: raw.pile.cards.map(cleanCard), eval: { ...raw.pile.eval } }
-      : null,
-    passStreak: raw.passStreak,
-    lastAction: [...raw.lastAction],
-    bombsByMe: raw.bombsByMe ?? 0,
-    winnerIndex: raw.winnerIndex ?? null,
+    turnIndex: clampNum(raw.turnIndex ?? 0, 0, 2),
+    bids: [0, 1, 2].map((i) => normalizeBid(raw.bids?.[i])),
+    highBid: clampNum(raw.highBid ?? 0, 0, 3),
+    highBidder: clampNum(raw.highBidder ?? -1, -1, 2),
+    bidCount: clampNum(raw.bidCount ?? 0, 0, 3),
+    landlordIndex: clampNum(raw.landlordIndex ?? -1, -1, 2),
+    multiplier: clampNum(raw.multiplier ?? 1, 1, 1048576),
+    pile:
+      raw.pile && raw.pile.eval
+        ? { ...raw.pile, cards: (raw.pile.cards ?? []).map(cleanCard), eval: { ...raw.pile.eval } }
+        : null,
+    passStreak: clampNum(raw.passStreak ?? 0, 0, 3),
+    lastAction: [0, 1, 2].map((i) => String(raw.lastAction?.[i] ?? '')),
+    bombsByMe: clampNum(raw.bombsByMe ?? 0, 0, 20),
+    winnerIndex:
+      typeof raw.winnerIndex === 'number' && Number.isFinite(raw.winnerIndex)
+        ? clampNum(raw.winnerIndex, 0, 2)
+        : null,
   };
 }
 
-export function sanitizeYachtState(state: SerializedYachtState): SerializedYachtState {
+export function sanitizeYachtState(state: SerializedYachtState, seatCount?: number): SerializedYachtState {
+  const rawSheets = Array.isArray(state.sheets) ? state.sheets : [];
+  const targetLen = clampNum(seatCount ?? (rawSheets.length || 1), 1, 6);
+  const sheets = Array.from({ length: targetLen }, (_, i) => cleanYachtSheet(rawSheets[i]));
+  const rawDice = Array.isArray(state.dice) ? state.dice : [];
+  const dice = Array.from({ length: 5 }, (_, i) => clampNum(rawDice[i] ?? 1, 1, 6));
+  const rawSel = Array.isArray(state.selectedToRoll) ? state.selectedToRoll : [];
+  const selectedToRoll = Array.from({ length: 5 }, (_, i) => Boolean(rawSel[i]));
+  const validLastPick =
+    state.lastPick && ALL_CATEGORIES.includes(state.lastPick.category)
+      ? {
+          playerIndex: clampNum(state.lastPick.playerIndex, 0, targetLen - 1),
+          category: state.lastPick.category,
+        }
+      : null;
   return {
-    gameId: state.gameId,
-    phase: state.phase,
-    round: Math.min(12, Math.max(1, Math.round(state.round))),
-    turnIndex: state.turnIndex,
-    dice: state.dice.slice(0, 5).map((d) => Math.min(6, Math.max(1, Math.round(d)))),
-    selectedToRoll: state.selectedToRoll.slice(0, 5).map(Boolean),
-    rollsLeft: Math.min(3, Math.max(0, Math.round(state.rollsLeft))),
+    gameId: clampNum(state.gameId ?? 1, 0, 10000),
+    phase: state.phase === 'summary' ? 'summary' : 'playing',
+    round: clampNum(state.round ?? 1, 1, 12),
+    turnIndex: clampNum(state.turnIndex ?? 0, 0, targetLen - 1),
+    dice,
+    selectedToRoll,
+    rollsLeft: clampNum(state.rollsLeft ?? 3, 0, 3),
     hasRolled: Boolean(state.hasRolled),
-    sheets: state.sheets.map(cleanYachtSheet),
-    lastPick: state.lastPick ? { playerIndex: state.lastPick.playerIndex, category: state.lastPick.category } : null,
+    sheets,
+    lastPick: validLastPick,
   };
 }
 
@@ -396,40 +514,277 @@ export function describeMatchProgress(match: MatchDoc): string {
   return `라운드 ${gs.round} / 12`;
 }
 
-/**
- * Evaluates whether a bot opponent accepts a mutual cancel proposal.
- * Early-game proposals are always accepted; late-game proposals are declined
- * by a leading opponent to reflect Board Game Arena fairness rules.
- */
-export function evaluateBotCancelVote(match: MatchDoc, botSeatIndex: number): 'accept' | 'reject' {
-  const myIndex = match.seats.findIndex((s) => !s.isBot && s.id === match.ownerId);
-  if (myIndex < 0) return 'accept';
+export interface ParticipantOutcome {
+  nextStats?: PlayerStats;
+  result: MatchRecord['result'];
+  summary: string;
+  detail: string;
+  toastMsg: string;
+  sound: 'win' | 'lose' | 'clear';
+  earnsAvatarWin: boolean;
+}
 
+export function computeParticipantOutcome(
+  match: MatchDoc,
+  uid: string,
+  prevStats: PlayerStats,
+  localCounts?: { revolutions?: number; bombs?: number }
+): ParticipantOutcome {
+  const myIdx = match.seats.findIndex((s) => !s.isBot && s.id === uid);
+
+  if (match.status === 'cancelled') {
+    const isSoloOrBot = match.endReason === 'solo_cancel' || isSoloOrBotOnlyMatch(match);
+    return {
+      result: 'cancelled',
+      summary: isSoloOrBot ? '경기 취소 (무효)' : '합의 취소 (무효)',
+      detail: isSoloOrBot ? '전적 미반영' : '참가자 전원 동의 · 전적 미반영',
+      toastMsg: isSoloOrBot
+        ? '경기가 무효 처리되었습니다.'
+        : '참가자 전원 동의로 경기가 무효 처리되었습니다.',
+      sound: 'clear',
+      earnsAvatarWin: false,
+    };
+  }
+
+  if (match.status === 'forfeited') {
+    const forfeiterId = match.forfeitedBy ?? match.ownerId;
+    const forfeiterIdx = match.seats.findIndex((s) => s.id === forfeiterId);
+    const forfeiterName = match.seats[forfeiterIdx]?.nickname ?? '상대';
+
+    if (forfeiterId === uid) {
+      if (match.game === 'daifugo') {
+        return {
+          nextStats: {
+            ...prevStats,
+            daifugo: {
+              ...prevStats.daifugo,
+              games: prevStats.daifugo.games + 1,
+              currentStreak: 0,
+            },
+          },
+          result: 'forfeit',
+          summary: '기권 패배',
+          detail: `${match.seats.length}인 경기 기권 · 연승 초기화`,
+          toastMsg: '경기를 기권했습니다. 패배가 전적에 반영되었습니다.',
+          sound: 'lose',
+          earnsAvatarWin: false,
+        };
+      }
+      if (match.game === 'doudizhu') {
+        const gs = match.gameState as SerializedDoudizhuState;
+        const isLandlord = gs.landlordIndex >= 0 && gs.landlordIndex === myIdx;
+        const mult = Math.max(1, gs.multiplier || 1);
+        const base = Math.min(80, 14 + mult * 6);
+        const delta = -Math.round(base * 0.75);
+        return {
+          nextStats: {
+            ...prevStats,
+            doudizhu: {
+              ...prevStats.doudizhu,
+              games: prevStats.doudizhu.games + 1,
+              landlordGames: prevStats.doudizhu.landlordGames + (isLandlord ? 1 : 0),
+              farmerGames: prevStats.doudizhu.farmerGames + (!isLandlord ? 1 : 0),
+              rating: Math.max(800, prevStats.doudizhu.rating + delta),
+            },
+          },
+          result: 'forfeit',
+          summary: '기권 패배',
+          detail: `배수 ×${mult} · 레이팅 ${delta}`,
+          toastMsg: '경기를 기권했습니다. 패배가 전적에 반영되었습니다.',
+          sound: 'lose',
+          earnsAvatarWin: false,
+        };
+      }
+      return {
+        nextStats: {
+          ...prevStats,
+          yacht: {
+            ...prevStats.yacht,
+            games: prevStats.yacht.games + 1,
+          },
+        },
+        result: 'forfeit',
+        summary: '기권 패배',
+        detail:
+          match.seats.length === 1
+            ? '솔로 경기 기권 · 최고점 미반영'
+            : `${match.seats.length}인 경기 기권`,
+        toastMsg: '경기를 기권했습니다. 패배가 전적에 반영되었습니다.',
+        sound: 'lose',
+        earnsAvatarWin: false,
+      };
+    }
+
+    // Opponent or teammate forfeited
+    if (match.game === 'daifugo') {
+      const nextStreak = prevStats.daifugo.currentStreak + 1;
+      return {
+        nextStats: {
+          ...prevStats,
+          daifugo: {
+            ...prevStats.daifugo,
+            games: prevStats.daifugo.games + 1,
+            wins: prevStats.daifugo.wins + 1,
+            currentStreak: nextStreak,
+            bestStreak: Math.max(prevStats.daifugo.bestStreak, nextStreak),
+          },
+        },
+        result: 'win',
+        summary: '기권승',
+        detail: `${forfeiterName}님 기권 · ${match.seats.length}인 경기`,
+        toastMsg: `${forfeiterName}님이 기권하여 승리했습니다.`,
+        sound: 'win',
+        earnsAvatarWin: false,
+      };
+    }
+    if (match.game === 'doudizhu') {
+      const gs = match.gameState as SerializedDoudizhuState;
+      const myIsLandlord = gs.landlordIndex >= 0 && gs.landlordIndex === myIdx;
+      const forfeiterIsLandlord = gs.landlordIndex >= 0 && gs.landlordIndex === forfeiterIdx;
+      if (gs.landlordIndex < 0 || (!myIsLandlord && !forfeiterIsLandlord)) {
+        return {
+          result: 'cancelled',
+          summary: '기권 무효',
+          detail: `${forfeiterName}님 기권 · 전적 미반영`,
+          toastMsg: `${forfeiterName}님이 기권하여 경기가 무효 처리되었습니다.`,
+          sound: 'clear',
+          earnsAvatarWin: false,
+        };
+      }
+      const mult = Math.max(1, gs.multiplier || 1);
+      const base = Math.min(80, 14 + mult * 6);
+      return {
+        nextStats: {
+          ...prevStats,
+          doudizhu: {
+            ...prevStats.doudizhu,
+            games: prevStats.doudizhu.games + 1,
+            landlordGames: prevStats.doudizhu.landlordGames + (myIsLandlord ? 1 : 0),
+            landlordWins: prevStats.doudizhu.landlordWins + (myIsLandlord ? 1 : 0),
+            farmerGames: prevStats.doudizhu.farmerGames + (!myIsLandlord ? 1 : 0),
+            farmerWins: prevStats.doudizhu.farmerWins + (!myIsLandlord ? 1 : 0),
+            rating: Math.max(800, prevStats.doudizhu.rating + base),
+          },
+        },
+        result: 'win',
+        summary: '기권승',
+        detail: `${forfeiterName}님 기권 · 레이팅 +${base}`,
+        toastMsg: `${forfeiterName}님이 기권하여 승리했습니다. 레이팅 +${base}`,
+        sound: 'win',
+        earnsAvatarWin: false,
+      };
+    }
+    return {
+      nextStats: {
+        ...prevStats,
+        yacht: {
+          ...prevStats.yacht,
+          games: prevStats.yacht.games + 1,
+          wins: prevStats.yacht.wins + 1,
+        },
+      },
+      result: 'win',
+      summary: '기권승',
+      detail: `${forfeiterName}님 기권 · ${match.seats.length}인 경기`,
+      toastMsg: `${forfeiterName}님이 기권하여 승리했습니다.`,
+      sound: 'win',
+      earnsAvatarWin: false,
+    };
+  }
+
+  // Normal finished match
   if (match.game === 'daifugo') {
     const gs = match.gameState as SerializedDaifugoState;
-    const totalCards = Object.values(gs.hands).reduce((sum, h) => sum + h.length, 0);
-    if (gs.roundNumber === 1 && gs.finishOrder.length === 0 && totalCards >= 46) return 'accept';
-    const myCount = gs.hands[String(myIndex)]?.length ?? 0;
-    const botCount = gs.hands[String(botSeatIndex)]?.length ?? 0;
-    return myCount - botCount >= 3 ? 'reject' : 'accept';
+    const rawPos = gs.finishOrder.indexOf(myIdx);
+    const rank = rawPos >= 0 ? rawPos + 1 : match.seats.length;
+    const won = rank === 1;
+    const labels = getDaifugoClasses(match.seats.length);
+    const className = labels[rank - 1] ?? '평민';
+    const rev = localCounts?.revolutions ?? 0;
+    const d = prevStats.daifugo;
+    const nextStreak = won ? d.currentStreak + 1 : 0;
+    return {
+      nextStats: {
+        ...prevStats,
+        daifugo: {
+          games: d.games + 1,
+          wins: d.wins + (won ? 1 : 0),
+          currentStreak: nextStreak,
+          bestStreak: Math.max(d.bestStreak, nextStreak),
+          revolutions: d.revolutions + rev,
+        },
+      },
+      result: won ? 'win' : 'lose',
+      summary: `${className} (${rank}위 / ${match.seats.length}인)`,
+      detail: `라운드 ${gs.roundNumber} · 혁명 ${rev}회`,
+      toastMsg: won
+        ? '대부호 달성! 전적이 계정에 저장되었습니다.'
+        : `${className} (${rank}위) 기록 저장됨.`,
+      sound: won ? 'win' : 'lose',
+      earnsAvatarWin: won && match.seats.length > 1,
+    };
   }
 
   if (match.game === 'doudizhu') {
     const gs = match.gameState as SerializedDoudizhuState;
-    if (gs.phase === 'bidding') return 'accept';
-    const totalCards = Object.values(gs.hands).reduce((sum, h) => sum + h.length, 0);
-    if (totalCards >= 48) return 'accept';
-    const myCount = gs.hands[String(myIndex)]?.length ?? 0;
-    const botCount = gs.hands[String(botSeatIndex)]?.length ?? 0;
-    const isTeammate =
-      gs.landlordIndex >= 0 && myIndex !== gs.landlordIndex && botSeatIndex !== gs.landlordIndex;
-    if (isTeammate) return 'accept';
-    return myCount - botCount >= 3 ? 'reject' : 'accept';
+    const landlordWon = gs.winnerIndex !== null && gs.winnerIndex === gs.landlordIndex;
+    const myRole = myIdx === gs.landlordIndex ? 'landlord' : 'farmer';
+    const won = myRole === 'landlord' ? landlordWon : !landlordWon;
+    const mult = Math.max(1, gs.multiplier || 1);
+    const base = Math.min(80, 14 + mult * 6);
+    const ratingDelta = won ? base : -Math.round(base * 0.75);
+    const bombs = localCounts?.bombs ?? 0;
+    const z = prevStats.doudizhu;
+    const roleKr = myRole === 'landlord' ? '지주' : '소작농';
+    const deltaStr = ratingDelta >= 0 ? `+${ratingDelta}` : `${ratingDelta}`;
+    return {
+      nextStats: {
+        ...prevStats,
+        doudizhu: {
+          games: z.games + 1,
+          landlordGames: z.landlordGames + (myRole === 'landlord' ? 1 : 0),
+          landlordWins: z.landlordWins + (myRole === 'landlord' && won ? 1 : 0),
+          farmerGames: z.farmerGames + (myRole === 'farmer' ? 1 : 0),
+          farmerWins: z.farmerWins + (myRole === 'farmer' && won ? 1 : 0),
+          bombsUsed: z.bombsUsed + bombs,
+          rating: Math.max(800, z.rating + ratingDelta),
+        },
+      },
+      result: won ? 'win' : 'lose',
+      summary: `${roleKr} ${won ? '승리' : '패배'}`,
+      detail: `배수 ×${mult} · 폭탄 ${bombs}회 · 레이팅 ${deltaStr}`,
+      toastMsg: `${roleKr} ${won ? '승리' : '패배'}! 레이팅 ${deltaStr}`,
+      sound: won ? 'win' : 'lose',
+      earnsAvatarWin: won && match.seats.length > 1,
+    };
   }
 
   const gs = match.gameState as SerializedYachtState;
-  if (gs.round <= 2) return 'accept';
-  const myScore = getTotalScore(gs.sheets[myIndex] ?? {});
-  const botScore = getTotalScore(gs.sheets[botSeatIndex] ?? {});
-  return botScore - myScore >= 25 ? 'reject' : 'accept';
+  const totals = gs.sheets.map((s) => getTotalScore(s));
+  const maxTotal = totals.length > 0 ? Math.max(...totals) : 0;
+  const winners = totals.filter((t) => t === maxTotal).length;
+  const myScore = myIdx >= 0 ? totals[myIdx] ?? 0 : 0;
+  const isSolo = match.seats.length === 1;
+  const isDraw = !isSolo && myScore === maxTotal && winners > 1;
+  const won = isSolo || (myScore === maxTotal && !isDraw);
+  const yachtHits = myIdx >= 0 && gs.sheets[myIdx]?.yacht === 50 ? 1 : 0;
+  const y = prevStats.yacht;
+  return {
+    nextStats: {
+      ...prevStats,
+      yacht: {
+        games: y.games + 1,
+        wins: y.wins + (won ? 1 : 0),
+        bestScore: Math.max(y.bestScore, myScore),
+        totalScore: y.totalScore + myScore,
+        yachtCount: y.yachtCount + yachtHits,
+      },
+    },
+    result: isDraw ? 'draw' : won ? 'win' : 'lose',
+    summary: `${myScore}점 (${isSolo ? '솔로' : won ? '승리' : isDraw ? '무승부' : '패배'})`,
+    detail: yachtHits > 0 ? '요트 50점 달성!' : `${match.seats.length}인 경기`,
+    toastMsg: `요트 ${myScore}점 기록이 계정에 저장되었습니다.`,
+    sound: won ? 'win' : 'lose',
+    earnsAvatarWin: won && !isSolo && match.seats.length > 1,
+  };
 }

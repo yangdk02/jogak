@@ -17,7 +17,6 @@ export interface UserSettings {
   sfxVolume: number; // 0 to 100
   highlightPlayable: boolean;
   defaultSort: CardSortMode;
-  botSpeed: BotSpeed;
   theme: DesktopTheme;
 }
 
@@ -80,6 +79,20 @@ export interface LeaderboardEntry {
   stats: PlayerStats;
 }
 
+export interface FriendProfile {
+  nickname: string;
+  avatar: AvatarId;
+}
+
+export interface FriendshipItem {
+  id: string;
+  users: [string, string];
+  requesterId: string;
+  addresseeId: string;
+  status: 'pending' | 'accepted';
+  profiles: Record<string, FriendProfile>;
+}
+
 export interface MatchRecord {
   id: string;
   game: GameType;
@@ -117,7 +130,13 @@ export interface GameRoom {
   game: GameType;
   maxPlayers: number;
   status: RoomStatus;
+  hostId?: string;
   password?: string;
+  isPrivate?: boolean;
+  passwordHash?: string | null;
+  activeMatchId?: string | null;
+  participantIds?: string[];
+  spectatorIds?: string[];
   allowSpectators: boolean;
   seats: RoomSeat[];
   spectators: Spectator[];

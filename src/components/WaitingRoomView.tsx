@@ -1,7 +1,8 @@
 import { OverflowText } from './OverflowText';
-import { GAME_META, GameRoom } from '../types/game';
+import { BotSpeed, GAME_META, GameRoom } from '../types/game';
 import { GameBanner, PixelIcon } from './PixelArt';
 import { AvatarScene } from './AvatarScene';
+import { BotSpeedSelect } from './BotSpeedSelect';
 
 interface WaitingRoomViewProps {
   room: GameRoom;
@@ -10,7 +11,9 @@ interface WaitingRoomViewProps {
   onRemoveBot: (seatId: string) => void;
   onToggleReady: () => void;
   onToggleSpectator: () => void;
+  onChangeBotSpeed?: (speed: BotSpeed) => void;
   onStartGame: () => void;
+  onCopyInvite: () => void;
   onOpenRules: () => void;
   onLeave: () => void;
 }
@@ -22,12 +25,19 @@ export function WaitingRoomView({
   onRemoveBot,
   onToggleReady,
   onToggleSpectator,
+  onChangeBotSpeed,
   onStartGame,
+  onCopyInvite,
   onOpenRules,
   onLeave,
 }: WaitingRoomViewProps) {
   const meta = GAME_META[room.game];
   const mySeat = room.seats.find((s) => s.isMe);
+  const mySpectator = room.spectators.find((s) => s.isMe);
+  const isRoomHost = Boolean(
+    mySeat?.isHost || (mySpectator && (!room.hostId || room.hostId === mySpectator.id))
+  );
+  const isPrivate = Boolean(room.isPrivate || room.password);
   const canStart = room.seats.length >= meta.minPlayers && room.seats.every((s) => s.isReady || s.isHost);
   const canSwitchToPlayer = isSpectator && room.seats.length < room.maxPlayers;
 
@@ -46,7 +56,7 @@ export function WaitingRoomView({
               <span>{meta.name}</span>
               <span aria-hidden="true">·</span>
               <span>{room.seats.length}/{room.maxPlayers}명</span>
-              {room.password && (
+              {isPrivate && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="inline-flex items-center gap-1">
@@ -61,24 +71,41 @@ export function WaitingRoomView({
             </OverflowText>
             <p className="text-xs text-[#446A8F] mt-1">
               {room.seats.length < meta.minPlayers
-                ? `최소 ${meta.minPlayers}명이 필요합니다. 빈 자리에 봇을 추가해 바로 시작할 수 있어요.`
-                : '모든 인원이 모였습니다. 게임을 시작해 보세요.'}
+                ? isRoomHost
+                  ? `최소 ${meta.minPlayers}명이 필요합니다. 초대 링크를 공유하거나 빈 자리에 봇을 추가해 보세요.`
+                  : `최소 ${meta.minPlayers}명이 필요합니다. 다른 참가자를 기다리고 있어요.`
+                : !canStart
+                  ? '모든 참여자가 준비 완료되면 게임을 시작할 수 있어요.'
+                  : isRoomHost
+                    ? '모든 인원이 준비되었습니다. 게임을 시작해 보세요.'
+                    : isSpectator
+                      ? '방장이 게임을 시작하면 자동으로 관전을 시작합니다.'
+                      : '방장이 게임을 시작하면 자동으로 입장합니다.'}
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenRules}
-          className="px-btn h-9 px-3 text-xs font-bold whitespace-nowrap"
-        >
-          규칙 보기
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onCopyInvite}
+            className="px-btn-primary h-9 px-3 text-xs font-bold whitespace-nowrap"
+          >
+            초대 링크 복사
+          </button>
+          <button
+            type="button"
+            onClick={onOpenRules}
+            className="px-btn h-9 px-3 text-xs font-bold whitespace-nowrap"
+          >
+            규칙 보기
+          </button>
+        </div>
       </section>
 
       {/* Seat Grid */}
       <section aria-label="플레이어 좌석">
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-2.5">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9.5rem),1fr))] gap-2.5">
           {Array.from({ length: room.maxPlayers }).map((_, idx) => {
             const seat = room.seats[idx];
             if (!seat) {
@@ -88,13 +115,17 @@ export function WaitingRoomView({
                   className="px-inset flex min-h-48 flex-col items-center justify-center gap-2.5 p-2 text-center"
                 >
                   <span className="text-xs text-[#5A7D9F]">빈 좌석 {idx + 1}</span>
-                  <button
-                    type="button"
-                    onClick={onAddBot}
-                    className="px-btn h-9 px-3 text-xs font-bold whitespace-nowrap"
-                  >
-                    + 봇 추가
-                  </button>
+                  {isRoomHost ? (
+                    <button
+                      type="button"
+                      onClick={onAddBot}
+                      className="px-btn h-9 px-3 text-xs font-bold whitespace-nowrap"
+                    >
+                      + 봇 추가
+                    </button>
+                  ) : (
+                    <span className="text-xs text-[#6A88A6]">친구 대기 중</span>
+                  )}
                 </div>
               );
             }
@@ -113,19 +144,23 @@ export function WaitingRoomView({
                       방장
                     </span>
                   ) : seat.isBot ? (
-                    <button
-                      type="button"
-                      onClick={() => onRemoveBot(seat.id)}
-                      className="text-[#A83232] hover:underline bg-transparent border-0 p-0 text-[12px]"
-                    >
-                      내보내기
-                    </button>
+                    isRoomHost ? (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveBot(seat.id)}
+                        className="text-[#A83232] hover:underline bg-transparent border-0 p-0 text-[12px]"
+                      >
+                        내보내기
+                      </button>
+                    ) : (
+                      <span>봇</span>
+                    )
                   ) : (
                     <span>참여자</span>
                   )}
                 </div>
 
-                <AvatarScene avatar={seat.avatar} style={seat.avatarStyle} className="w-full" />
+                <AvatarScene avatar={seat.avatar} style={seat.avatarStyle} className="mx-auto" />
 
                 <div className="w-full">
                   <OverflowText as="p" className="text-sm font-bold text-[#143352]">
@@ -172,13 +207,22 @@ export function WaitingRoomView({
 
       {/* Footer Actions */}
       <footer className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t-2 border-[#BBD8F3]">
-        <button
-          type="button"
-          onClick={onLeave}
-          className="px-btn h-11 px-4 text-sm font-bold whitespace-nowrap"
-        >
-          로비로 나가기
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={onLeave}
+            className="px-btn h-11 px-4 text-sm font-bold whitespace-nowrap"
+          >
+            로비로 나가기
+          </button>
+          {isRoomHost && onChangeBotSpeed && room.maxPlayers > 1 && (
+            <BotSpeedSelect
+              value={room.botSpeed ?? 'normal'}
+              onChange={onChangeBotSpeed}
+              compact
+            />
+          )}
+        </div>
 
         <div className="flex items-center gap-2">
           {mySeat && !mySeat.isHost && (
@@ -192,14 +236,20 @@ export function WaitingRoomView({
               {mySeat.isReady ? '준비 해제' : '준비 완료'}
             </button>
           )}
-          <button
-            type="button"
-            disabled={!canStart}
-            onClick={onStartGame}
-            className="px-btn-gold h-11 px-6 text-sm whitespace-nowrap"
-          >
-            {isSpectator ? '봇 대전 관전 시작' : '게임 시작'}
-          </button>
+          {isRoomHost ? (
+            <button
+              type="button"
+              disabled={!canStart}
+              onClick={onStartGame}
+              className="px-btn-gold h-11 px-6 text-sm whitespace-nowrap"
+            >
+              {isSpectator ? '봇 대전 관전 시작' : '게임 시작'}
+            </button>
+          ) : (
+            <span className="text-xs font-bold text-[#4C6E91] px-2">
+              {isSpectator ? '방장의 시작을 기다리는 중' : '방장의 시작 대기 중'}
+            </span>
+          )}
         </div>
       </footer>
     </div>

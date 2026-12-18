@@ -19,6 +19,7 @@ import {
 import {
   CANCEL_REASONS,
   describeMatchProgress,
+  isSoloOrBotOnlyMatch,
   MatchDoc,
   MAX_WEEKLY_CANCEL_PROPOSALS,
 } from '../types/match';
@@ -73,14 +74,14 @@ function PixelModal({
 /* 1. Create Room Modal */
 export function CreateRoomModal({
   initialGame = 'daifugo',
+  lockGame = false,
   defaultNickname,
-  defaultBotSpeed,
   onClose,
   onCreate,
 }: {
   initialGame?: GameType;
+  lockGame?: boolean;
   defaultNickname: string;
-  defaultBotSpeed: BotSpeed;
   onClose: () => void;
   onCreate: (opts: {
     game: GameType;
@@ -97,8 +98,8 @@ export function CreateRoomModal({
   const [maxPlayers, setMaxPlayers] = useState<number>(GAME_META[initialGame].defaultPlayers);
   const [password, setPassword] = useState('');
   const [allowSpectators, setAllowSpectators] = useState(true);
-  const [fillBots, setFillBots] = useState(true);
-  const [botSpeed, setBotSpeed] = useState(defaultBotSpeed);
+  const [fillBots, setFillBots] = useState(false);
+  const [botSpeed, setBotSpeed] = useState<BotSpeed>('normal');
 
   const handleGameChange = (next: GameType) => {
     sound.play('click');
@@ -128,25 +129,27 @@ export function CreateRoomModal({
   };
 
   return (
-    <PixelModal title="새 방 만들기" onClose={onClose}>
+    <PixelModal title={lockGame ? `${meta.name} 새 방 만들기` : '새 방 만들기'} onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-        <div>
-          <label className="block font-bold text-[#204264] mb-1.5">게임 종목</label>
-          <div className="grid grid-cols-3 gap-2">
-            {GAME_TYPES.map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => handleGameChange(g)}
-                className={`h-10 text-xs font-bold whitespace-nowrap ${
-                  game === g ? 'px-btn-primary' : 'px-btn'
-                }`}
-              >
-                {GAME_META[g].name}
-              </button>
-            ))}
+        {!lockGame && (
+          <div>
+            <label className="block font-bold text-[#204264] mb-1.5">게임 종목</label>
+            <div className="grid grid-cols-3 gap-2">
+              {GAME_TYPES.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => handleGameChange(g)}
+                  className={`h-10 text-xs font-bold whitespace-nowrap ${
+                    game === g ? 'px-btn-primary' : 'px-btn'
+                  }`}
+                >
+                  {GAME_META[g].name}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         <div>
           <label htmlFor="room-title" className="block font-bold text-[#204264] mb-1.5">
@@ -198,7 +201,7 @@ export function CreateRoomModal({
           </div>
         </div>
 
-        <BotSpeedSelect value={botSpeed} onChange={setBotSpeed} />
+        <BotSpeedSelect value={botSpeed} onChange={setBotSpeed} disabled={maxPlayers === 1} />
 
         <div className="space-y-2 pt-1">
           <label className="flex items-center gap-2 text-[#1D3E60] cursor-pointer">
@@ -242,22 +245,29 @@ export function PasswordModal({
 }: {
   room: GameRoom;
   onClose: () => void;
-  onSubmit: (pw: string) => boolean;
+  onSubmit: (pw: string) => boolean | Promise<boolean>;
 }) {
   const [pw, setPw] = useState('');
   const [error, setError] = useState('');
+  const [checking, setChecking] = useState(false);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const ok = onSubmit(pw);
-    if (!ok) {
-      setError('비밀번호가 일치하지 않습니다.');
-      sound.play('pass');
+    if (checking) return;
+    setChecking(true);
+    try {
+      const ok = await onSubmit(pw);
+      if (!ok) {
+        setError('비밀번호가 일치하지 않습니다.');
+        sound.play('pass');
+      }
+    } finally {
+      setChecking(false);
     }
   };
 
   return (
-    <PixelModal title="비밀번호 입력" onClose={onClose} widthClass="max-w-sm">
+    <PixelModal title="비밀번호 입력" onClose={() => { if (!checking) onClose(); }} widthClass="max-w-sm">
       <form onSubmit={handleSubmit} className="space-y-3 text-xs">
         <p className="text-[#264B70]">
           <strong>#{room.code} {room.title}</strong>은 비공개 방입니다.
@@ -265,6 +275,7 @@ export function PasswordModal({
         <input
           type="password"
           value={pw}
+          disabled={checking}
           onChange={(e) => {
             setPw(e.target.value);
             setError('');
@@ -275,11 +286,11 @@ export function PasswordModal({
         />
         {error && <p className="text-[#B91C1C] font-bold">{error}</p>}
         <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} className="px-btn h-9 px-4">
+          <button type="button" disabled={checking} onClick={onClose} className="px-btn h-9 px-4">
             취소
           </button>
-          <button type="submit" className="px-btn-primary h-9 px-4 font-bold">
-            입장하기
+          <button type="submit" disabled={checking} className="px-btn-primary h-9 px-4 font-bold">
+            {checking ? '확인 중...' : '입장하기'}
           </button>
         </div>
       </form>
@@ -333,9 +344,11 @@ export function ProfileModal({
   history,
   accountEmail,
   avatarWallet,
+  isAdmin = false,
   onSave,
   onPurchaseAvatarItem,
   onResetStats,
+  onCleanupDummyData,
   onSignOut,
   onClose,
 }: {
@@ -343,9 +356,11 @@ export function ProfileModal({
   history: MatchRecord[];
   accountEmail?: string | null;
   avatarWallet: AvatarWallet;
+  isAdmin?: boolean;
   onSave: (nickname: string, avatar: AvatarId, bio: string, avatarStyle: AvatarStyle) => Promise<boolean>;
   onPurchaseAvatarItem: (item: AvatarItemId) => Promise<void>;
   onResetStats: () => void;
+  onCleanupDummyData?: () => Promise<void>;
   onSignOut?: () => void;
   onClose: () => void;
 }) {
@@ -355,6 +370,8 @@ export function ProfileModal({
   const [avatarStyle, setAvatarStyle] = useState(() => sanitizeAvatarStyle(profile.avatarStyle));
   const [savingProfile, setSavingProfile] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmCleanup, setConfirmCleanup] = useState(false);
+  const [cleaningDummy, setCleaningDummy] = useState(false);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -368,24 +385,81 @@ export function ProfileModal({
     }
   };
 
+  const handleCleanup = async () => {
+    if (!onCleanupDummyData || cleaningDummy) return;
+    setCleaningDummy(true);
+    try {
+      await onCleanupDummyData();
+      setConfirmCleanup(false);
+    } finally {
+      setCleaningDummy(false);
+    }
+  };
+
   return (
-    <PixelModal title="내 프로필 및 전적" onClose={() => { if (!savingProfile) onClose(); }} widthClass="max-w-2xl">
+    <PixelModal title="내 프로필 및 전적" onClose={() => { if (!savingProfile && !cleaningDummy) onClose(); }} widthClass="max-w-2xl">
       <div className="space-y-4 text-xs">
         {accountEmail && onSignOut && (
-          <div className="px-panel px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0">
-              <OverflowText as="p" className="font-bold text-[#153452]">{accountEmail}</OverflowText>
+          <div className="px-panel px-3 py-2.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <OverflowText as="p" className="font-bold text-[#153452]">{accountEmail}</OverflowText>
+                {isAdmin && (
+                  <span className="px-1.5 py-0.5 text-[11px] font-bold bg-[#FEF3C7] text-[#92400E] border border-[#D97706] whitespace-nowrap shrink-0">
+                    관리자
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  sound.play('click');
+                  onSignOut();
+                }}
+                className="px-btn h-8 px-3 text-xs font-bold whitespace-nowrap shrink-0"
+              >
+                로그아웃
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                sound.play('click');
-                onSignOut();
-              }}
-              className="px-btn h-8 px-3 text-xs font-bold whitespace-nowrap shrink-0"
-            >
-              로그아웃
-            </button>
+            {isAdmin && onCleanupDummyData && (
+              <div className="pt-2 border-t border-[#D1E5F8] flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[12px] text-[#456B91]">
+                  이혜지 · 양다경 · euny kim 제외 더미 기록 삭제
+                </span>
+                {!confirmCleanup ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sound.play('click');
+                      setConfirmCleanup(true);
+                    }}
+                    className="px-btn h-7 px-2.5 text-[12px] font-bold whitespace-nowrap shrink-0"
+                  >
+                    더미 데이터 정리
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[#991B1B] font-bold text-[12px]">삭제할까요?</span>
+                    <button
+                      type="button"
+                      disabled={cleaningDummy}
+                      onClick={() => void handleCleanup()}
+                      className="px-btn-danger h-7 px-2.5 text-[12px] font-bold"
+                    >
+                      {cleaningDummy ? '정리 중...' : '확인'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={cleaningDummy}
+                      onClick={() => setConfirmCleanup(false)}
+                      className="px-btn h-7 px-2 text-[12px]"
+                    >
+                      취소
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
         <form onSubmit={handleSave} className="px-panel-soft p-3.5 space-y-3">
@@ -450,6 +524,7 @@ export function ProfileModal({
             avatar={avatar}
             style={avatarStyle}
             wallet={avatarWallet}
+            isAdmin={isAdmin}
             onChange={setAvatarStyle}
             onPurchase={onPurchaseAvatarItem}
           />
@@ -542,22 +617,91 @@ export function ProfileModal({
 /* 4. Inspect Other User Modal */
 export function UserInspectModal({
   user,
+  friendStatus = 'none',
+  friendBusy = false,
+  onSendFriendRequest,
+  onAcceptFriendRequest,
+  onDeclineOrRemoveFriend,
   onClose,
 }: {
-  user: { nickname: string; avatar: AvatarId; avatarStyle?: AvatarStyle; stats: PlayerStats; isMe?: boolean };
+  user: { id?: string; nickname: string; avatar: AvatarId; avatarStyle?: AvatarStyle; stats: PlayerStats; isMe?: boolean };
+  friendStatus?: 'none' | 'incoming' | 'outgoing' | 'accepted';
+  friendBusy?: boolean;
+  onSendFriendRequest?: () => void;
+  onAcceptFriendRequest?: () => void;
+  onDeclineOrRemoveFriend?: () => void;
   onClose: () => void;
 }) {
+  const canManageFriend = Boolean(!user.isMe && user.id);
   return (
     <PixelModal title={`${user.nickname} 전적`} onClose={onClose} widthClass="max-w-lg">
       <div className="space-y-4">
-        <div className="flex items-center gap-3">
-          <AvatarScene avatar={user.avatar} style={user.avatarStyle} className="w-28" />
-          <div>
+        <div className="flex items-center gap-4">
+          <AvatarScene avatar={user.avatar} style={user.avatarStyle} />
+          <div className="min-w-0 space-y-1.5">
             <p className="font-pixel-display text-xl text-[#153452]">
               {user.nickname}
               {user.isMe ? ' (나)' : ''}
             </p>
             <p className="text-xs text-[#4C6E91]">조각 플레이어</p>
+            {canManageFriend && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                {friendStatus === 'none' && onSendFriendRequest && (
+                  <button
+                    type="button"
+                    disabled={friendBusy}
+                    onClick={onSendFriendRequest}
+                    className="px-btn-primary h-8 px-3 text-xs font-bold whitespace-nowrap"
+                  >
+                    {friendBusy ? '처리 중...' : '+ 친구 추가'}
+                  </button>
+                )}
+                {friendStatus === 'outgoing' && onDeclineOrRemoveFriend && (
+                  <button
+                    type="button"
+                    disabled={friendBusy}
+                    onClick={onDeclineOrRemoveFriend}
+                    className="px-btn h-8 px-3 text-xs font-bold whitespace-nowrap"
+                  >
+                    {friendBusy ? '처리 중...' : '요청 취소'}
+                  </button>
+                )}
+                {friendStatus === 'incoming' && (
+                  <>
+                    {onAcceptFriendRequest && (
+                      <button
+                        type="button"
+                        disabled={friendBusy}
+                        onClick={onAcceptFriendRequest}
+                        className="px-btn-primary h-8 px-3 text-xs font-bold whitespace-nowrap"
+                      >
+                        친구 수락
+                      </button>
+                    )}
+                    {onDeclineOrRemoveFriend && (
+                      <button
+                        type="button"
+                        disabled={friendBusy}
+                        onClick={onDeclineOrRemoveFriend}
+                        className="px-btn h-8 px-3 text-xs font-bold whitespace-nowrap"
+                      >
+                        거절
+                      </button>
+                    )}
+                  </>
+                )}
+                {friendStatus === 'accepted' && onDeclineOrRemoveFriend && (
+                  <button
+                    type="button"
+                    disabled={friendBusy}
+                    onClick={onDeclineOrRemoveFriend}
+                    className="px-btn h-8 px-3 text-xs font-bold whitespace-nowrap"
+                  >
+                    {friendBusy ? '처리 중...' : '친구 삭제'}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
         <StatsSummaryGrid stats={user.stats} />
@@ -650,29 +794,6 @@ export function SettingsModal({
                   onClick={() => update('defaultSort', opt.id)}
                   className={`h-9 text-xs font-bold ${
                     settings.defaultSort === opt.id ? 'px-btn-primary' : 'px-btn'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <p className="mb-1.5">봇 진행 속도</p>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: 'fast', label: '빠름' },
-                  { id: 'normal', label: '보통' },
-                  { id: 'slow', label: '느림' },
-                ] as { id: BotSpeed; label: string }[]
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => update('botSpeed', opt.id)}
-                  className={`h-9 text-xs font-bold ${
-                    settings.botSpeed === opt.id ? 'px-btn-primary' : 'px-btn'
                   }`}
                 >
                   {opt.label}
@@ -777,21 +898,25 @@ export function LeaveGameModal({ busy, onClose, onLeave }: { busy: boolean; onCl
 
 export function GameExitModal({
   match,
+  currentUid,
   busy,
   canManageMatch,
   onContinue,
   cancelProposalsLeft,
   onProposeCancel,
   onWithdrawCancel,
+  onVoteCancel,
   onForfeit,
 }: {
   match: MatchDoc;
+  currentUid: string;
   busy: boolean;
   canManageMatch: boolean;
   onContinue: () => void;
   cancelProposalsLeft: number;
   onProposeCancel: (reason: string) => void;
   onWithdrawCancel: () => void;
+  onVoteCancel?: (decision: 'accept' | 'reject') => void;
   onForfeit: () => void;
 }) {
   const [selectedReason, setSelectedReason] = useState(CANCEL_REASONS[0]);
@@ -799,9 +924,16 @@ export function GameExitModal({
 
   const meta = GAME_META[match.game];
   const isSolo = match.seats.length <= 1;
+  const isSoloOrBotOnly = isSoloOrBotOnlyMatch(match);
+  const humanSeats = match.seats.filter((s) => !s.isBot);
   const proposal = match.cancelProposal;
   const isPending = proposal?.status === 'pending';
   const isRejected = proposal?.status === 'rejected';
+  const isProposer = Boolean(proposal && proposal.proposedBy === currentUid);
+  const myVote = proposal ? (proposal.votes[currentUid] ?? 'pending') : 'pending';
+  const proposerName = proposal
+    ? (match.seats.find((s) => s.id === proposal.proposedBy)?.nickname ?? '참가자')
+    : '참가자';
   const canProposeAgain = cancelProposalsLeft > 0 && !isPending;
   const actionsDisabled = busy || !canManageMatch;
 
@@ -825,12 +957,12 @@ export function GameExitModal({
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-bold text-sm text-[#153452] inline-flex items-center gap-1.5">
               <MonaEmoji symbol="🤝" className="text-[12px]" />
-              {isSolo ? '경기 취소 (무효 처리)' : '취소 제안하기 (무효 처리)'}
+              {isSoloOrBotOnly ? '경기 취소 (무효 처리)' : '취소 제안하기 (무효 처리)'}
             </h3>
             <span className="text-[12px] text-[#1E6B45] font-bold">전적 미반영</span>
           </div>
 
-          {!isSolo && (
+          {!isSoloOrBotOnly && (
             <div className="group relative w-fit">
               <button
                 type="button"
@@ -849,16 +981,18 @@ export function GameExitModal({
             </div>
           )}
 
-          {isSolo ? (
+          {isSoloOrBotOnly ? (
             <>
               <p className="text-[#3C6084] leading-relaxed">
-                솔로 요트 경기는 상대가 없으므로 승패 기록 없이 바로 취소할 수 있습니다.
+                {isSolo
+                  ? '솔로 경기는 상대가 없으므로 승패 기록이나 패널티 없이 바로 취소할 수 있습니다.'
+                  : '봇과의 대전은 동의 절차나 패널티 없이 승패 기록을 남기지 않고 바로 취소할 수 있습니다.'}
               </p>
               <button
                 type="button"
                 disabled={actionsDisabled}
-                onClick={() => onProposeCancel('솔로 경기 취소')}
-                className="px-btn h-9 px-4 font-bold"
+                onClick={() => onProposeCancel(isSolo ? '솔로 경기 취소' : '봇 대전 취소')}
+                className="px-btn-primary h-9 px-4 font-bold"
               >
                 {busy ? '처리 중...' : '경기 취소하기'}
               </button>
@@ -866,10 +1000,12 @@ export function GameExitModal({
           ) : isPending && proposal ? (
             <div className="space-y-2.5">
               <p className="text-[#264B70]">
-                취소 제안을 보냈습니다. 모든 참가자가 동의하면 경기가 무효 처리됩니다.
+                {isProposer
+                  ? '취소 제안을 보냈습니다. 다른 플레이어가 모두 동의하면 경기가 무효 처리됩니다.'
+                  : `${proposerName}님이 취소를 제안했습니다. 모든 플레이어가 동의하면 경기가 무효 처리됩니다.`}
               </p>
               <div className="px-inset p-2.5 space-y-1.5">
-                {match.seats.map((seat) => {
+                {humanSeats.map((seat) => {
                   const vote = proposal.votes[seat.id] ?? 'pending';
                   return (
                     <div key={seat.id} className="flex items-center justify-between gap-2">
@@ -889,19 +1025,42 @@ export function GameExitModal({
                   );
                 })}
               </div>
-              <button
-                type="button"
-                disabled={actionsDisabled}
-                onClick={onWithdrawCancel}
-                className="px-btn h-8 px-3 font-bold"
-              >
-                제안 철회
-              </button>
+              {isProposer ? (
+                <button
+                  type="button"
+                  disabled={actionsDisabled}
+                  onClick={onWithdrawCancel}
+                  className="px-btn h-8 px-3 font-bold"
+                >
+                  제안 철회
+                </button>
+              ) : myVote === 'pending' && onVoteCancel ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={actionsDisabled}
+                    onClick={() => onVoteCancel('accept')}
+                    className="px-btn-primary h-8 px-3 font-bold"
+                  >
+                    취소 동의
+                  </button>
+                  <button
+                    type="button"
+                    disabled={actionsDisabled}
+                    onClick={() => onVoteCancel('reject')}
+                    className="px-btn-danger h-8 px-3 font-bold"
+                  >
+                    거절
+                  </button>
+                </div>
+              ) : (
+                <p className="text-xs text-[#4C6E91]">다른 참가자의 응답을 기다리고 있습니다.</p>
+              )}
             </div>
           ) : (
             <>
               <p className="text-[#3C6084] leading-relaxed">
-                다른 참가자 모두의 동의를 얻으면 승패와 레이팅 변동 없이 경기를 무효로 종료합니다. 경기 중반 이후 불리한 상황에서는 상대가 거절할 수 있습니다.
+                다른 플레이어 모두의 동의를 얻으면 승패와 레이팅 변동 없이 경기를 무효로 종료합니다.
               </p>
               {isRejected && proposal?.rejectedBy && (
                 <p className="text-[#991B1B] font-bold">
@@ -947,7 +1106,8 @@ export function GameExitModal({
           )}
         </div>
 
-        {/* Option 2: Forfeit */}
+        {/* Option 2: Forfeit (multiplayer with real opponents only) */}
+        {!isSoloOrBotOnly && (
         <div className="px-panel p-3.5 space-y-2.5 border-[#B91C1C]">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-bold text-sm text-[#7F1D1D] inline-flex items-center gap-1.5">
@@ -992,6 +1152,7 @@ export function GameExitModal({
             </div>
           )}
         </div>
+        )}
 
         {/* Footer */}
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#C4DEF6]">

@@ -1,11 +1,11 @@
 import { AvatarScene } from '../AvatarScene';
+import { HandRankingsPanel } from '../HandRankingsPanel';
 import { OverflowText } from '../OverflowText';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sortHand } from '../../engines/cards';
 import {
   canPlayDaifugo,
   chooseBotDaifugoPlay,
-  DaifugoPile,
   dealDaifugo,
   evaluateDaifugo,
   findAllValidDaifugoMoves,
@@ -16,6 +16,7 @@ import {
 } from '../../engines/daifugo';
 import {
   BOT_DELAY_MS,
+  BotSpeed,
   Card,
   CardSortMode,
   DaifugoResultPayload,
@@ -30,18 +31,22 @@ import {
 } from '../../types/match';
 import { useTurnAlert } from '../../hooks/useTurnAlert';
 import { sound } from '../../utils/sound';
-import { PixelIcon } from '../PixelArt';
+import { PixelAvatar, PixelIcon } from '../PixelArt';
 import { CardBackStack, PlayingCard } from '../PlayingCard';
 
 interface DaifugoGameProps {
   seats: RoomSeat[];
   isSpectator: boolean;
+  canRunBots?: boolean;
+  canRematch?: boolean;
+  botSpeed: BotSpeed;
   settings: UserSettings;
   initialState?: SerializedDaifugoState;
   remoteState?: SerializedDaifugoState;
   remoteSyncKey?: number;
   paused?: boolean;
   onStateChange?: (state: SerializedDaifugoState, urgent: boolean) => void;
+  onLocalStatEvent?: (kind: 'revolution') => void;
   onFinishRound: (result: DaifugoResultPayload | null, finalState?: SerializedDaifugoState) => void;
   onRequestRematch?: (next: { roundNumber: number; prevClasses: Record<string, string> }) => void;
   onSystemLog: (text: string) => void;
@@ -88,12 +93,16 @@ function createInitialRound(
 export function DaifugoGame({
   seats,
   isSpectator,
+  canRunBots = true,
+  canRematch = true,
+  botSpeed,
   settings,
   initialState,
   remoteState,
   remoteSyncKey = 0,
   paused = false,
   onStateChange,
+  onLocalStatEvent,
   onFinishRound,
   onRequestRematch,
   onSystemLog,
@@ -101,6 +110,8 @@ export function DaifugoGame({
   onToggleHighlight,
 }: DaifugoGameProps) {
   const myIndex = useMemo(() => (isSpectator ? -1 : seats.findIndex((s) => s.isMe)), [seats, isSpectator]);
+  const hasHumanPlayers = useMemo(() => seats.some((s) => !s.isBot), [seats]);
+  const isMultiplayer = useMemo(() => seats.filter((s) => !s.isBot).length > 1, [seats]);
   const [state, setState] = useState<RoundState>(() =>
     initialState ? deserializeDaifugo(initialState, seats.length) : createInitialRound(seats, 1, {})
   );
@@ -108,10 +119,14 @@ export function DaifugoGame({
   const [sortMode, setSortMode] = useState<CardSortMode>(settings.defaultSort);
   const [callout, setCallout] = useState<{ id: number; text: string; tone: 'gold' | 'red' | 'sky' } | null>(null);
   const [shake, setShake] = useState(false);
-  const [peekSpectator, setPeekSpectator] = useState(true);
+  const [peekSpectator, setPeekSpectator] = useState(!hasHumanPlayers);
+  const [showRankings, setShowRankings] = useState(false);
   const [hintCursor, setHintCursor] = useState(0);
   const reportedRoundRef = useRef<number>(
     initialState?.phase === 'summary' ? initialState.roundNumber : 0
+  );
+  const myRevolutionsRef = useRef<number>(
+    isMultiplayer ? 0 : (initialState?.revolutionsByMe ?? 0)
   );
   const pendingEmitRef = useRef<{ urgent: boolean } | null>(null);
   const lastSyncKeyRef = useRef<number>(remoteSyncKey);
@@ -126,6 +141,10 @@ export function DaifugoGame({
       reportedRoundRef.current = remoteState.roundNumber;
     }
     setState(deserializeDaifugo(remoteState, seats.length));
+    if (remoteState.phase === 'playing') {
+      if (remoteState.pile) sound.play('cardPlay');
+      else sound.play('clear');
+    }
   }, [remoteSyncKey, remoteState, seats.length]);
 
   useEffect(() => {
@@ -155,12 +174,19 @@ export function DaifugoGame({
   const applyPlay = useCallback(
     (playerIdx: number, cards: Card[]) => {
       const seat = seats[playerIdx];
+      if (!seat) return;
+      if (seat.isBot ? !canRunBots : playerIdx !== myIndex) return;
+      if (state.phase !== 'playing' || state.turnIndex !== playerIdx) return;
+      if (!canPlayDaifugo(cards, state.pile, state.reversed)) return;
       pendingEmitRef.current = {
-        urgent: (pendingEmitRef.current?.urgent ?? false) || playerIdx === myIndex,
+        urgent: (pendingEmitRef.current?.urgent ?? false) || playerIdx === myIndex || isMultiplayer,
       };
       setState((prev) => {
         if (prev.phase !== 'playing' || prev.turnIndex !== playerIdx) return prev;
         if (!canPlayDaifugo(cards, prev.pile, prev.reversed)) return prev;
+        const currentHand = prev.hands[playerIdx] ?? [];
+        const handIds = new Set(currentHand.map((c) => c.id));
+        if (!cards.every((c) => handIds.has(c.id))) return prev;
 
         const ev = evaluateDaifugo(cards, prev.reversed)!;
         const revTriggered = isRevolution(cards, prev.reversed);
@@ -176,7 +202,7 @@ export function DaifugoGame({
         if (justFinished) nextFinish.push(playerIdx);
 
         const nextActions = prev.lastAction.map((a, i) => (i === playerIdx ? ev.label : a === '패스' ? '' : a));
-        const nextRevByMe = prev.revolutionsByMe + (revTriggered && seat.isMe ? 1 : 0);
+        const nextRevByMe = Math.min(50, prev.revolutionsByMe + (revTriggered && seat.isMe ? 1 : 0));
 
         // Check round end (only 1 or 0 active left)
         if (nextFinish.length >= seats.length - 1) {
@@ -186,7 +212,8 @@ export function DaifugoGame({
           const labels = getDaifugoClasses(seats.length);
           const nextClasses: Record<string, string> = {};
           nextFinish.forEach((pIdx, rankIdx) => {
-            nextClasses[seats[pIdx].id] = labels[rankIdx] ?? '평민';
+            const target = seats[pIdx];
+            if (target) nextClasses[target.id] = labels[rankIdx] ?? '평민';
           });
           return {
             ...prev,
@@ -247,6 +274,10 @@ export function DaifugoGame({
 
       const ev = evaluateDaifugo(cards, state.reversed);
       if (isRevolution(cards, state.reversed)) {
+        if (playerIdx === myIndex) {
+          myRevolutionsRef.current += 1;
+          onLocalStatEvent?.('revolution');
+        }
         sound.play('revolution');
         showCallout(`⚡ ${seat.nickname} 혁명!`, 'red');
         onSystemLog(`${seat.nickname}님이 4장을 내어 혁명을 발동했습니다! ⚡`);
@@ -255,7 +286,7 @@ export function DaifugoGame({
         showCallout('✂️ 8끊기! 필드 클리어', 'gold');
       } else {
         sound.play('cardPlay');
-        if (ev && state.hands[playerIdx].length === cards.length) {
+        if (ev && (state.hands[playerIdx] ?? []).length === cards.length) {
           showCallout(`🎉 ${seat.nickname} 패 비움!`, 'gold');
           onSystemLog(`${seat.nickname}님이 모든 카드를 내려놓았습니다! 🎉`);
         }
@@ -265,14 +296,18 @@ export function DaifugoGame({
         setHintCursor(0);
       }
     },
-    [seats, state.reversed, state.hands, myIndex, showCallout, onSystemLog]
+    [seats, state.phase, state.turnIndex, state.pile, state.reversed, state.hands, myIndex, canRunBots, isMultiplayer, onLocalStatEvent, showCallout, onSystemLog]
   );
 
   const applyPass = useCallback(
     (playerIdx: number) => {
+      const seat = seats[playerIdx];
+      if (!seat) return;
+      if (seat.isBot ? !canRunBots : playerIdx !== myIndex) return;
+      if (state.phase !== 'playing' || state.turnIndex !== playerIdx || !state.pile) return;
       sound.play('pass');
       pendingEmitRef.current = {
-        urgent: (pendingEmitRef.current?.urgent ?? false) || playerIdx === myIndex,
+        urgent: (pendingEmitRef.current?.urgent ?? false) || playerIdx === myIndex || isMultiplayer,
       };
       setState((prev) => {
         if (prev.phase !== 'playing' || prev.turnIndex !== playerIdx || !prev.pile) return prev;
@@ -332,7 +367,7 @@ export function DaifugoGame({
         setHintCursor(0);
       }
     },
-    [seats, myIndex]
+    [seats, myIndex, canRunBots, isMultiplayer, state.phase, state.turnIndex, state.pile]
   );
 
   // Report round result once when entering summary phase
@@ -350,7 +385,7 @@ export function DaifugoGame({
         {
           myRank: rank,
           totalPlayers: seats.length,
-          revolutionsByMe: state.revolutionsByMe,
+          revolutionsByMe: myRevolutionsRef.current,
           className: cls,
           roundNumber: state.roundNumber,
         },
@@ -366,25 +401,23 @@ export function DaifugoGame({
   useEffect(() => {
     if (paused || state.phase !== 'playing') return;
     const currentSeat = seats[state.turnIndex];
-    if (!currentSeat) return;
-    const isHumanTurn = currentSeat.isMe && !isSpectator;
-    if (isHumanTurn) return;
+    if (!currentSeat || !currentSeat.isBot || !canRunBots) return;
 
     const timer = window.setTimeout(() => {
-      const hand = state.hands[state.turnIndex];
+      const hand = state.hands[state.turnIndex] ?? [];
       const move = chooseBotDaifugoPlay(hand, state.pile, state.reversed);
       if (move) applyPlay(state.turnIndex, move);
       else if (state.pile) applyPass(state.turnIndex);
       else if (hand.length > 0) applyPlay(state.turnIndex, [hand[0]]);
-    }, BOT_DELAY_MS[settings.botSpeed]);
+    }, BOT_DELAY_MS[botSpeed]);
 
     return () => window.clearTimeout(timer);
-  }, [paused, state.phase, state.turnIndex, state.hands, state.pile, state.reversed, seats, isSpectator, settings.botSpeed, applyPlay, applyPass]);
+  }, [paused, state.phase, state.turnIndex, state.hands, state.pile, state.reversed, seats, canRunBots, botSpeed, applyPlay, applyPass]);
 
   const isMyRawTurn = state.phase === 'playing' && myIndex >= 0 && state.turnIndex === myIndex;
   const isMyTurn = !paused && isMyRawTurn;
   useTurnAlert(isMyRawTurn, paused);
-  const myHand = myIndex >= 0 ? state.hands[myIndex] : [];
+  const myHand = myIndex >= 0 ? (state.hands[myIndex] ?? []) : [];
   const sortedMyHand = useMemo(
     () => sortHand(myHand, sortMode, state.reversed, true),
     [myHand, sortMode, state.reversed]
@@ -447,38 +480,56 @@ export function DaifugoGame({
 
   const pileEval = state.pile ? evaluateDaifugo(state.pile.cards, state.reversed) : null;
   const rankLabels = getDaifugoClasses(seats.length);
+  const mySeat = myIndex >= 0 ? seats[myIndex] : undefined;
+  const showOpponentPortraits = opponents.length <= 3;
 
   return (
     <div className={`flex flex-col h-full min-h-0 gap-2.5 ${shake ? 'animate-board-shake' : ''}`}>
       {/* Table Arena */}
       <div className={`relative flex-1 min-h-[380px] border-2 border-[#23476C] ${feltClass} shadow-[inset_2px_2px_0_rgba(255,255,255,0.22),inset_-2px_-2px_0_rgba(0,0,0,0.25)] p-3 flex flex-col justify-between overflow-hidden`}>
         {/* Top HUD Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/95 pb-2 border-b border-white/15">
-          <div className="flex items-center gap-2 tabular-nums">
-            <span className="font-bold">라운드 {state.roundNumber}</span>
-            <span aria-hidden="true" className="text-white/40">·</span>
-            <span className={state.reversed ? 'font-bold text-[#FDE047]' : 'text-white/90'}>
-              {state.reversed ? '🔄 혁명 중 (2 → 3 → 조커)' : '기본 서열 (3 → 2 → 조커)'}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            {isSpectator && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/95 pb-2 border-b border-white/15">
+            <div className="flex items-center gap-2 tabular-nums">
+              <span className="font-bold">라운드 {state.roundNumber}</span>
+              <span aria-hidden="true" className="text-white/40">·</span>
+              <span className={state.reversed ? 'font-bold text-[#FDE047]' : 'text-white/90'}>
+                {state.reversed ? '🔄 혁명 중 (2 → 3 → 조커)' : '기본 서열 (3 → 2 → 조커)'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              {isSpectator && !hasHumanPlayers && (
+                <button
+                  type="button"
+                  onClick={() => setPeekSpectator((v) => !v)}
+                  className="px-btn h-7 px-2.5 text-[12px] font-bold"
+                >
+                  {peekSpectator ? '봇 패 숨기기' : '봇 패 엿보기'}
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setPeekSpectator((v) => !v)}
-                className="px-btn h-7 px-2.5 text-[12px] font-bold"
+                aria-pressed={showRankings}
+                onClick={() => {
+                  sound.play('click');
+                  setShowRankings((v) => !v);
+                }}
+                className="px-btn h-7 px-2.5 text-[12px] font-bold whitespace-nowrap"
               >
-                {peekSpectator ? '봇 패 숨기기' : '봇 패 엿보기'}
+                {showRankings ? '족보 끄기' : '족보 보기'}
               </button>
-            )}
-            <span className="font-bold text-[#FEF08A] whitespace-nowrap">
-              {state.phase === 'playing'
-                ? isMyTurn
-                  ? '내 차례'
-                  : `${seats[state.turnIndex]?.nickname} 차례`
-                : '라운드 종료'}
-            </span>
+              <span className="font-bold text-[#FEF08A] whitespace-nowrap">
+                {state.phase === 'playing'
+                  ? isMyTurn
+                    ? '내 차례'
+                    : `${seats[state.turnIndex]?.nickname ?? '플레이어'} 차례`
+                  : '라운드 종료'}
+              </span>
+            </div>
           </div>
+          {showRankings && (
+            <HandRankingsPanel game="daifugo" reversed={state.reversed} onClose={() => setShowRankings(false)} />
+          )}
         </div>
 
         {/* Opponents Row */}
@@ -486,13 +537,13 @@ export function DaifugoGame({
           {opponents.map(({ seat, idx }) => {
             const active = state.phase === 'playing' && state.turnIndex === idx;
             const finishedPos = state.finishOrder.indexOf(idx);
-            const count = state.hands[idx].length;
+            const count = (state.hands[idx] ?? []).length;
             const cls = state.classes[seat.id];
             const action = state.lastAction[idx];
             return (
               <div
                 key={seat.id}
-                className={`border-2 px-3 py-2 min-w-[140px] max-w-[200px] transition-colors ${
+                className={`border-2 px-3 py-2 min-w-[140px] ${showOpponentPortraits ? 'max-w-[260px]' : 'max-w-[190px]'} transition-colors ${
                   active
                     ? 'border-[#FBBF24] bg-[#FEF9E7] text-[#1D3550] shadow-[0_3px_0_#B45309]'
                     : finishedPos >= 0
@@ -500,23 +551,30 @@ export function DaifugoGame({
                       : 'border-[#224568] bg-[#F2F8FF]/95 text-[#1B3C5D]'
                 }`}
               >
-                <div className="flex items-center gap-2">
-                  <AvatarScene avatar={seat.avatar} style={seat.avatarStyle} mode="portrait" className="w-8 h-8" />
-                  <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2.5">
+                  {showOpponentPortraits ? (
+                    <>
+                      <AvatarScene avatar={seat.avatar} style={seat.avatarStyle} mode="portrait" className="hidden md:block" />
+                      <PixelAvatar avatar={seat.avatar} className="w-8 h-8 md:hidden" />
+                    </>
+                  ) : (
+                    <PixelAvatar avatar={seat.avatar} className="w-8 h-8" />
+                  )}
+                  <div className="min-w-0 flex-1 space-y-1">
                     <OverflowText as="p" className="text-xs font-bold">{seat.nickname}</OverflowText>
                     <p className="text-[12px] text-[#4C6E91] tabular-nums">
                       {finishedPos >= 0 ? `${finishedPos + 1}위 완료` : `${count}장`}
                       {cls ? ` · ${cls}` : ''}
                     </p>
+                    <div className="flex items-center justify-between gap-2 min-h-[24px]">
+                      {finishedPos < 0 ? <CardBackStack count={count} compact /> : <span />}
+                      {action && (
+                        <span className="text-[12px] font-bold text-[#1D4ED8] whitespace-nowrap">
+                          {action}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                </div>
-                <div className="flex items-center justify-between gap-2 mt-1.5 min-h-[28px]">
-                  {finishedPos < 0 ? <CardBackStack count={count} compact /> : <span />}
-                  {action && (
-                    <span className="text-[12px] font-bold text-[#1D4ED8] whitespace-nowrap">
-                      {action}
-                    </span>
-                  )}
                 </div>
               </div>
             );
@@ -560,20 +618,20 @@ export function DaifugoGame({
         </div>
 
         {/* Bottom Player / Spectator Bar */}
-        {isSpectator ? (
+        {isSpectator || myIndex < 0 || !mySeat ? (
           <div className="bg-[#122D46]/70 border-2 border-white/25 p-2.5 text-white text-xs">
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <span className="inline-flex items-center gap-1.5 font-bold">
                 <PixelIcon name="eye" className="w-4 h-4" />
-                관전 모드 · 실시간 봇 대전 중
+                {hasHumanPlayers ? '관전 모드 · 실시간 경기 관전 중' : '관전 모드 · 실시간 봇 대전 중'}
               </span>
               <span className="text-white/80">
-                현재 턴: {seats[state.turnIndex]?.nickname}
+                현재 턴: {seats[state.turnIndex]?.nickname ?? '플레이어'}
               </span>
             </div>
-            {peekSpectator && state.hands[state.turnIndex] && (
+            {!hasHumanPlayers && peekSpectator && state.hands[state.turnIndex] && (
               <div className="flex items-center overflow-x-auto pb-1 pt-1">
-                {sortHand(state.hands[state.turnIndex], 'rank', state.reversed, true).map((c) => (
+                {sortHand(state.hands[state.turnIndex] ?? [], 'rank', state.reversed, true).map((c) => (
                   <PlayingCard key={c.id} card={c} size="sm" overlap />
                 ))}
               </div>
@@ -584,13 +642,13 @@ export function DaifugoGame({
             {/* Hand Utility Row */}
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs text-white">
               <div className="flex items-center gap-2">
-                <AvatarScene avatar={seats[myIndex].avatar} style={seats[myIndex].avatarStyle} mode="portrait" className="w-6 h-6" />
+                <PixelAvatar avatar={mySeat.avatar} className="w-6 h-6" />
                 <span className="font-bold">
-                  {seats[myIndex].nickname} ({myHand.length}장)
+                  {mySeat.nickname} ({myHand.length}장)
                 </span>
-                {state.classes[seats[myIndex].id] && (
+                {state.classes[mySeat.id] && (
                   <span className="text-[#FDE68A] font-bold">
-                    · {state.classes[seats[myIndex].id]}
+                    · {state.classes[mySeat.id]}
                   </span>
                 )}
                 {selectedEval && (
@@ -650,31 +708,34 @@ export function DaifugoGame({
             </div>
 
             {/* Player Hand Fan */}
-            <div className="flex items-end justify-start sm:justify-center overflow-x-auto pt-6 pb-2 px-2 min-h-[118px]">
-              {sortedMyHand.length === 0 ? (
-                <p className="text-sm font-bold text-[#FEF08A] py-6">
-                  손패를 모두 비웠습니다! 라운드 종료를 기다리는 중...
-                </p>
-              ) : (
-                sortedMyHand.map((card) => {
-                  const selected = selectedIds.has(card.id);
-                  const playable = isMyTurn && settings.highlightPlayable && playableIds.has(card.id);
-                  const dimmed = isMyTurn && settings.highlightPlayable && Boolean(state.pile) && !playable && !selected;
-                  return (
-                    <PlayingCard
-                      key={card.id}
-                      card={card}
-                      size="md"
-                      overlap
-                      selected={selected}
-                      playable={playable}
-                      dimmed={dimmed}
-                      disabled={!isMyTurn}
-                      onClick={() => toggleCard(card.id)}
-                    />
-                  );
-                })
-              )}
+            <div className="flex items-end gap-3">
+              <AvatarScene avatar={mySeat.avatar} style={mySeat.avatarStyle} mode="portrait" className="hidden xl:block self-center" />
+              <div className="flex-1 flex items-end justify-start sm:justify-center overflow-x-auto pt-6 pb-2 px-2 min-h-[118px]">
+                {sortedMyHand.length === 0 ? (
+                  <p className="text-sm font-bold text-[#FEF08A] py-6">
+                    손패를 모두 비웠습니다! 라운드 종료를 기다리는 중...
+                  </p>
+                ) : (
+                  sortedMyHand.map((card) => {
+                    const selected = selectedIds.has(card.id);
+                    const playable = isMyTurn && settings.highlightPlayable && playableIds.has(card.id);
+                    const dimmed = isMyTurn && settings.highlightPlayable && Boolean(state.pile) && !playable && !selected;
+                    return (
+                      <PlayingCard
+                        key={card.id}
+                        card={card}
+                        size="md"
+                        overlap
+                        selected={selected}
+                        playable={playable}
+                        dimmed={dimmed}
+                        disabled={!isMyTurn}
+                        onClick={() => toggleCard(card.id)}
+                      />
+                    );
+                  })
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -693,6 +754,7 @@ export function DaifugoGame({
                 <ol className="divide-y divide-[#CBE1F6] border-2 border-[#6B95BD] bg-white">
                   {state.finishOrder.map((pIdx, rankIdx) => {
                     const seat = seats[pIdx];
+                    if (!seat) return null;
                     return (
                       <li
                         key={seat.id}
@@ -702,7 +764,7 @@ export function DaifugoGame({
                       >
                         <div className="flex items-center gap-2">
                           <span className="w-5 font-bold tabular-nums">{rankIdx + 1}</span>
-                          <AvatarScene avatar={seat.avatar} style={seat.avatarStyle} mode="portrait" className="w-6 h-6" />
+                          <PixelAvatar avatar={seat.avatar} className="w-6 h-6" />
                           <span>
                             {seat.nickname}
                             {seat.isMe ? ' (나)' : ''}
@@ -715,13 +777,18 @@ export function DaifugoGame({
                     );
                   })}
                 </ol>
-                <div className="flex items-center justify-end gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {!canRematch && !isSpectator && (
+                    <span className="text-xs text-[#4C6E91] mr-auto">방장이 다음 라운드를 시작합니다</span>
+                  )}
                   <button type="button" onClick={onBackToWaiting} className="px-btn h-10 px-4 text-xs font-bold">
                     대기실로
                   </button>
-                  <button type="button" onClick={handleNextRound} className="px-btn-gold h-10 px-5 text-xs">
-                    다음 라운드
-                  </button>
+                  {canRematch && (
+                    <button type="button" onClick={handleNextRound} className="px-btn-gold h-10 px-5 text-xs">
+                      다음 라운드
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

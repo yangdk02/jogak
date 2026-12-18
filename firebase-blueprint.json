@@ -38,7 +38,7 @@
         },
         "settings": {
           "type": "object",
-          "description": "Sound, sorting, bot speed, and desktop theme settings."
+          "description": "Sound, sorting, and desktop theme settings (botSpeed deprecated and optional for legacy accounts)."
         },
         "stats": {
           "type": "object",
@@ -199,6 +199,29 @@
           "type": "string",
           "format": "date-time",
           "description": "Server timestamp of the latest state persistence."
+        },
+        "botSpeed": {
+          "type": "string",
+          "enum": ["fast", "normal", "slow"],
+          "description": "Bot pacing speed initialized from the room and adjustable by the match owner while playing."
+        },
+        "roomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Optional shared waiting-room document ID linked to this match."
+        },
+        "participantIds": {
+          "type": "array",
+          "description": "Optional bounded list (1..6) of human participant UIDs allowed to read, act on their turn, vote on cancel, and settle this match."
+        },
+        "forfeitedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Optional UID of the participant who forfeited when status is forfeited."
         }
       },
       "required": [
@@ -258,6 +281,263 @@
         }
       },
       "required": ["uid", "nickname", "avatar", "stats", "isPublic", "updatedAt"]
+    },
+    "Room": {
+      "title": "Room",
+      "description": "Shared real-time waiting room and active-match link supporting invite links, seats, bots, spectators, and optional SHA-256 password hash.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Document ID of the room."
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12,
+          "description": "Short display room number code."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Display room title."
+        },
+        "game": {
+          "type": "string",
+          "enum": ["daifugo", "doudizhu", "yacht"],
+          "description": "Selected board game type."
+        },
+        "maxPlayers": {
+          "type": "number",
+          "description": "Maximum number of seats (1 to 6)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "playing"],
+          "description": "Current room lifecycle state."
+        },
+        "hostId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the current host allowed to manage bots and start the match."
+        },
+        "botSpeed": {
+          "type": "string",
+          "enum": ["fast", "normal", "slow"],
+          "description": "Bot pacing speed used when starting a match."
+        },
+        "allowSpectators": {
+          "type": "boolean",
+          "description": "Whether additional users may join as spectators."
+        },
+        "isPrivate": {
+          "type": "boolean",
+          "description": "Whether the room requires a password before joining."
+        },
+        "passwordHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "Nullable lowercase SHA-256 hex digest of roomId:password for casual client-side entry gating."
+        },
+        "seats": {
+          "type": "array",
+          "description": "Bounded list (0..maxPlayers) of seated human and bot entries."
+        },
+        "participantIds": {
+          "type": "array",
+          "description": "Bounded unique list (0..maxPlayers) of seated human UIDs."
+        },
+        "spectators": {
+          "type": "array",
+          "description": "Bounded list (0..12) of spectator profile entries."
+        },
+        "spectatorIds": {
+          "type": "array",
+          "description": "Bounded unique list (0..12) of spectator UIDs."
+        },
+        "activeMatchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Nullable match document ID while status is playing."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Must be true to allow scoped lobby listing."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the room was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest room update."
+        }
+      },
+      "required": [
+        "roomId",
+        "code",
+        "title",
+        "game",
+        "maxPlayers",
+        "status",
+        "hostId",
+        "botSpeed",
+        "allowSpectators",
+        "isPrivate",
+        "passwordHash",
+        "seats",
+        "participantIds",
+        "spectators",
+        "spectatorIds",
+        "activeMatchId",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomMessage": {
+      "title": "RoomMessage",
+      "description": "Immutable chat or system message scoped to a single room.",
+      "type": "object",
+      "properties": {
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the verified room member who created the message."
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "Display name shown alongside the message."
+        },
+        "senderAvatar": {
+          "type": "string",
+          "enum": ["cat", "dog", "rabbit", "bear", "penguin", "fox"],
+          "description": "Nullable avatar identifier (null when isSystem is true)."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Message body."
+        },
+        "isSystem": {
+          "type": "boolean",
+          "description": "Whether this message is a room event notice."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the message was sent."
+        }
+      },
+      "required": ["senderId", "senderName", "senderAvatar", "text", "isSystem", "createdAt"]
+    },
+    "LobbyMessage": {
+      "title": "LobbyMessage",
+      "description": "Immutable chat message posted in the shared lobby channel.",
+      "type": "object",
+      "properties": {
+        "channel": {
+          "type": "string",
+          "enum": ["lobby"],
+          "description": "Fixed channel discriminator for scoped list queries."
+        },
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the verified user who created the message."
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "Display name shown alongside the message."
+        },
+        "senderAvatar": {
+          "type": "string",
+          "enum": ["cat", "dog", "rabbit", "bear", "penguin", "fox"],
+          "description": "Avatar identifier of the sender."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Message body."
+        },
+        "isSystem": {
+          "type": "boolean",
+          "description": "Always false for lobby chat messages."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the message was sent."
+        }
+      },
+      "required": ["channel", "senderId", "senderName", "senderAvatar", "text", "isSystem", "createdAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Mutual friend request or accepted friendship between two verified users, keyed by sorted uidA_uidB.",
+      "type": "object",
+      "properties": {
+        "users": {
+          "type": "array",
+          "description": "Sorted two-element array of distinct participant UIDs ([minUid, maxUid]) for scoped array-contains queries."
+        },
+        "requesterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who initiated the friend request."
+        },
+        "addresseeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the recipient user who may accept the request."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted"],
+          "description": "Current friendship state."
+        },
+        "profiles": {
+          "type": "object",
+          "description": "Map keyed by the two UIDs storing non-PII display snapshots (nickname, avatar)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the request was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest status change."
+        }
+      },
+      "required": ["users", "requesterId", "addresseeId", "status", "profiles", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -271,11 +551,27 @@
     },
     "/matches/{matchId}": {
       "schema": { "$ref": "#/entities/Match" },
-      "description": "Persisted game match state document locked to a single owner while playing."
+      "description": "Persisted game match state document readable by participants and linked room spectators, with turn-gated updates while playing."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Shared real-time room document queried with isPublic == true and updated atomically via transactions."
+    },
+    "/rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/RoomMessage" },
+      "description": "Immutable room-scoped chat and system messages readable and writable only by room members."
+    },
+    "/lobbyMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/LobbyMessage" },
+      "description": "Immutable shared lobby chat messages queried with channel == 'lobby'."
     },
     "/leaderboard/{userId}": {
       "schema": { "$ref": "#/entities/LeaderboardProfile" },
       "description": "Public PII-free leaderboard entries queried with isPublic == true."
+    },
+    "/friendships/{friendshipId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Mutual friend requests and accepted friendships keyed by sorted uidA_uidB, readable and deletable only by the two participants."
     }
   }
 }

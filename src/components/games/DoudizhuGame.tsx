@@ -1,4 +1,5 @@
 import { AvatarScene } from '../AvatarScene';
+import { HandRankingsPanel } from '../HandRankingsPanel';
 import { OverflowText } from '../OverflowText';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sortHand } from '../../engines/cards';
@@ -7,13 +8,13 @@ import {
   chooseBotDoudizhuPlay,
   dealDoudizhu,
   decideBotBid,
-  DoudizhuPile,
   evaluateDoudizhu,
   findAllValidDoudizhuMoves,
   getPlayableDoudizhuCardIds,
 } from '../../engines/doudizhu';
 import {
   BOT_DELAY_MS,
+  BotSpeed,
   Card,
   CardSortMode,
   DoudizhuResultPayload,
@@ -28,18 +29,22 @@ import {
 } from '../../types/match';
 import { useTurnAlert } from '../../hooks/useTurnAlert';
 import { sound } from '../../utils/sound';
-import { PixelIcon } from '../PixelArt';
+import { PixelAvatar, PixelIcon } from '../PixelArt';
 import { CardBackStack, PlayingCard } from '../PlayingCard';
 
 interface DoudizhuGameProps {
   seats: RoomSeat[]; // 3 players
   isSpectator: boolean;
+  canRunBots?: boolean;
+  canRematch?: boolean;
+  botSpeed: BotSpeed;
   settings: UserSettings;
   initialState?: SerializedDoudizhuState;
   remoteState?: SerializedDoudizhuState;
   remoteSyncKey?: number;
   paused?: boolean;
   onStateChange?: (state: SerializedDoudizhuState, urgent: boolean) => void;
+  onLocalStatEvent?: (kind: 'bomb') => void;
   onFinishMatch: (result: DoudizhuResultPayload | null, finalState?: SerializedDoudizhuState) => void;
   onRequestRematch?: (nextGameId: number) => void;
   onSystemLog: (text: string) => void;
@@ -75,20 +80,26 @@ function createNewMatch(gameId: number): DoudizhuState {
 export function DoudizhuGame({
   seats,
   isSpectator,
+  canRunBots = true,
+  canRematch = true,
+  botSpeed,
   settings,
   initialState,
   remoteState,
   remoteSyncKey = 0,
   paused = false,
   onStateChange,
+  onLocalStatEvent,
   onFinishMatch,
   onRequestRematch,
   onSystemLog,
   onBackToWaiting,
   onToggleHighlight,
 }: DoudizhuGameProps) {
-  const players = seats.slice(0, 3);
+  const players = useMemo(() => seats.slice(0, 3), [seats]);
   const myIndex = useMemo(() => (isSpectator ? -1 : players.findIndex((s) => s.isMe)), [players, isSpectator]);
+  const hasHumanPlayers = useMemo(() => players.some((s) => !s.isBot), [players]);
+  const isMultiplayer = useMemo(() => players.filter((s) => !s.isBot).length > 1, [players]);
   const [state, setState] = useState<DoudizhuState>(() =>
     initialState ? deserializeDoudizhu(initialState) : createNewMatch(1)
   );
@@ -96,9 +107,11 @@ export function DoudizhuGame({
   const [sortMode, setSortMode] = useState<CardSortMode>(settings.defaultSort);
   const [callout, setCallout] = useState<{ id: number; text: string; tone: 'gold' | 'red' | 'sky' } | null>(null);
   const [shake, setShake] = useState(false);
-  const [peekSpectator, setPeekSpectator] = useState(true);
+  const [peekSpectator, setPeekSpectator] = useState(!hasHumanPlayers);
+  const [showRankings, setShowRankings] = useState(false);
   const [hintCursor, setHintCursor] = useState(0);
   const reportedRef = useRef(initialState?.phase === 'summary' ? initialState.gameId : 0);
+  const myBombsRef = useRef(isMultiplayer ? 0 : (initialState?.bombsByMe ?? 0));
   const pendingEmitRef = useRef<{ urgent: boolean } | null>(null);
   const lastSyncKeyRef = useRef<number>(remoteSyncKey);
 
@@ -112,6 +125,13 @@ export function DoudizhuGame({
       reportedRef.current = remoteState.gameId;
     }
     setState(deserializeDoudizhu(remoteState));
+    if (remoteState.phase === 'playing') {
+      if (remoteState.pile?.eval?.isBomb) sound.play('bomb');
+      else if (remoteState.pile) sound.play('cardPlay');
+      else sound.play('clear');
+    } else if (remoteState.phase === 'bidding') {
+      sound.play('cardSelect');
+    }
   }, [remoteSyncKey, remoteState]);
 
   useEffect(() => {
@@ -141,9 +161,12 @@ export function DoudizhuGame({
   const applyBid = useCallback(
     (playerIdx: number, bid: number) => {
       const seat = players[playerIdx];
+      if (!seat) return;
+      if (seat.isBot ? !canRunBots : playerIdx !== myIndex) return;
+      if (state.phase !== 'bidding' || state.turnIndex !== playerIdx) return;
       sound.play(bid > 0 ? 'cardSelect' : 'pass');
       pendingEmitRef.current = {
-        urgent: (pendingEmitRef.current?.urgent ?? false) || playerIdx === myIndex,
+        urgent: (pendingEmitRef.current?.urgent ?? false) || playerIdx === myIndex || isMultiplayer,
       };
       setState((prev) => {
         if (prev.phase !== 'bidding' || prev.turnIndex !== playerIdx) return prev;
@@ -194,21 +217,27 @@ export function DoudizhuGame({
         onSystemLog(`${seat.nickname}님이 3점으로 지주가 되었습니다. 👑`);
       }
     },
-    [players, myIndex, showCallout, onSystemLog]
+    [players, myIndex, canRunBots, isMultiplayer, state.phase, state.turnIndex, showCallout, onSystemLog]
   );
 
   const applyPlay = useCallback(
     (playerIdx: number, cards: Card[]) => {
       const seat = players[playerIdx];
+      if (!seat) return;
+      if (seat.isBot ? !canRunBots : playerIdx !== myIndex) return;
+      if (state.phase !== 'playing' || state.turnIndex !== playerIdx) return;
       const ev = evaluateDoudizhu(cards);
-      if (!ev) return;
+      if (!ev || !canBeatDoudizhu(ev, state.pile)) return;
       pendingEmitRef.current = {
-        urgent: (pendingEmitRef.current?.urgent ?? false) || playerIdx === myIndex,
+        urgent: (pendingEmitRef.current?.urgent ?? false) || playerIdx === myIndex || isMultiplayer,
       };
 
       setState((prev) => {
         if (prev.phase !== 'playing' || prev.turnIndex !== playerIdx) return prev;
         if (!canBeatDoudizhu(ev, prev.pile)) return prev;
+        const currentHand = prev.hands[playerIdx] ?? [];
+        const handIds = new Set(currentHand.map((c) => c.id));
+        if (!cards.every((c) => handIds.has(c.id))) return prev;
 
         const idSet = new Set(cards.map((c) => c.id));
         const nextHands: [Card[], Card[], Card[]] = [
@@ -216,10 +245,10 @@ export function DoudizhuGame({
           prev.hands[1],
           prev.hands[2],
         ];
-        nextHands[playerIdx] = prev.hands[playerIdx].filter((c) => !idSet.has(c.id));
+        nextHands[playerIdx] = currentHand.filter((c) => !idSet.has(c.id));
 
-        const nextMult = ev.isBomb ? prev.multiplier * 2 : prev.multiplier;
-        const nextBombs = prev.bombsByMe + (ev.isBomb && seat.isMe ? 1 : 0);
+        const nextMult = ev.isBomb ? Math.min(1048576, prev.multiplier * 2) : prev.multiplier;
+        const nextBombs = Math.min(20, prev.bombsByMe + (ev.isBomb && seat.isMe ? 1 : 0));
         const nextActions = prev.lastAction.map((a, i) => (i === playerIdx ? ev.label : a === '패스' ? '' : a));
 
         if (nextHands[playerIdx].length === 0) {
@@ -248,6 +277,10 @@ export function DoudizhuGame({
       });
 
       if (ev.isBomb) {
+        if (playerIdx === myIndex) {
+          myBombsRef.current += 1;
+          onLocalStatEvent?.('bomb');
+        }
         const icon = ev.type === 'rocket' ? '🚀' : '💣';
         sound.play('bomb');
         showCallout(`${icon} ${seat.nickname} ${ev.label} ×2`, 'red');
@@ -260,14 +293,18 @@ export function DoudizhuGame({
         setHintCursor(0);
       }
     },
-    [players, myIndex, showCallout, onSystemLog]
+    [players, myIndex, canRunBots, isMultiplayer, state.phase, state.turnIndex, state.pile, onLocalStatEvent, showCallout, onSystemLog]
   );
 
   const applyPass = useCallback(
     (playerIdx: number) => {
+      const seat = players[playerIdx];
+      if (!seat) return;
+      if (seat.isBot ? !canRunBots : playerIdx !== myIndex) return;
+      if (state.phase !== 'playing' || state.turnIndex !== playerIdx || !state.pile) return;
       sound.play('pass');
       pendingEmitRef.current = {
-        urgent: (pendingEmitRef.current?.urgent ?? false) || playerIdx === myIndex,
+        urgent: (pendingEmitRef.current?.urgent ?? false) || playerIdx === myIndex || isMultiplayer,
       };
       setState((prev) => {
         if (prev.phase !== 'playing' || prev.turnIndex !== playerIdx || !prev.pile) return prev;
@@ -294,7 +331,7 @@ export function DoudizhuGame({
         setHintCursor(0);
       }
     },
-    [myIndex]
+    [players, myIndex, canRunBots, isMultiplayer, state.phase, state.turnIndex, state.pile]
   );
 
   // Report summary once
@@ -314,7 +351,7 @@ export function DoudizhuGame({
         {
           myRole,
           won,
-          bombsByMe: state.bombsByMe,
+          bombsByMe: myBombsRef.current,
           multiplier: state.multiplier,
           ratingDelta,
         },
@@ -330,30 +367,31 @@ export function DoudizhuGame({
   useEffect(() => {
     if (paused || state.phase === 'summary') return;
     const seat = players[state.turnIndex];
-    if (!seat || (seat.isMe && !isSpectator)) return;
+    if (!seat || !seat.isBot || !canRunBots) return;
 
     const timer = window.setTimeout(() => {
+      const hand = state.hands[state.turnIndex] ?? [];
       if (state.phase === 'bidding') {
-        const bid = decideBotBid(state.hands[state.turnIndex], state.highBid);
+        const bid = decideBotBid(hand, state.highBid);
         applyBid(state.turnIndex, bid);
       } else {
         const isLandlord = state.turnIndex === state.landlordIndex;
         const ownerIsLandlord = state.pile?.ownerIndex === state.landlordIndex;
         const isTeammateLeading = Boolean(state.pile && !isLandlord && !ownerIsLandlord);
-        const move = chooseBotDoudizhuPlay(state.hands[state.turnIndex], state.pile, isTeammateLeading);
+        const move = chooseBotDoudizhuPlay(hand, state.pile, isTeammateLeading);
         if (move) applyPlay(state.turnIndex, move);
         else if (state.pile) applyPass(state.turnIndex);
-        else if (state.hands[state.turnIndex].length > 0) applyPlay(state.turnIndex, [state.hands[state.turnIndex][0]]);
+        else if (hand.length > 0) applyPlay(state.turnIndex, [hand[0]]);
       }
-    }, BOT_DELAY_MS[settings.botSpeed]);
+    }, BOT_DELAY_MS[botSpeed]);
 
     return () => window.clearTimeout(timer);
-  }, [paused, state.phase, state.turnIndex, state.hands, state.highBid, state.pile, state.landlordIndex, players, isSpectator, settings.botSpeed, applyBid, applyPlay, applyPass]);
+  }, [paused, state.phase, state.turnIndex, state.hands, state.highBid, state.pile, state.landlordIndex, players, canRunBots, botSpeed, applyBid, applyPlay, applyPass]);
 
   const isMyRawTurn = state.phase !== 'summary' && myIndex >= 0 && state.turnIndex === myIndex;
   const isMyTurn = !paused && isMyRawTurn;
   useTurnAlert(isMyRawTurn, paused);
-  const myHand = myIndex >= 0 ? state.hands[myIndex] : [];
+  const myHand = myIndex >= 0 ? (state.hands[myIndex] ?? []) : [];
   const sortedMyHand = useMemo(
     () => sortHand(myHand, sortMode, false, false),
     [myHand, sortMode]
@@ -413,52 +451,80 @@ export function DoudizhuGame({
     .filter(({ idx }) => idx !== myIndex);
 
   const landlordWon = state.winnerIndex !== null && state.winnerIndex === state.landlordIndex;
+  const mySeat = myIndex >= 0 ? players[myIndex] : undefined;
+
+  if (players.length < 3) {
+    return (
+      <div className="px-panel p-6 text-center space-y-3">
+        <p className="text-sm font-bold text-[#153452]">투지주는 3명의 참가자가 필요합니다.</p>
+        <button type="button" onClick={onBackToWaiting} className="px-btn h-9 px-4 text-xs font-bold">
+          대기실로
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className={`flex flex-col h-full min-h-0 gap-2.5 ${shake ? 'animate-board-shake' : ''}`}>
       <div className={`relative flex-1 min-h-[380px] border-2 border-[#23476C] ${feltClass} shadow-[inset_2px_2px_0_rgba(255,255,255,0.22),inset_-2px_-2px_0_rgba(0,0,0,0.25)] p-3 flex flex-col justify-between overflow-hidden`}>
         {/* Top HUD + Kitty (바닥패 3장) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white pb-2 border-b border-white/15">
-          <div className="flex items-center gap-2.5 tabular-nums">
-            <span className="font-bold text-[#FDE047]">배수 ×{state.multiplier}</span>
-            <span aria-hidden="true" className="text-white/40">·</span>
-            <span>{state.phase === 'bidding' ? '지주 경매 중' : '1:2 대결 중'}</span>
-          </div>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white pb-2 border-b border-white/15">
+            <div className="flex items-center gap-2.5 tabular-nums">
+              <span className="font-bold text-[#FDE047]">배수 ×{state.multiplier}</span>
+              <span aria-hidden="true" className="text-white/40">·</span>
+              <span>{state.phase === 'bidding' ? '지주 경매 중' : '1:2 대결 중'}</span>
+            </div>
 
-          {/* 3 Kitty Cards */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-[12px] text-white/80 mr-1">바닥패</span>
-            {state.phase === 'bidding'
-              ? state.kitty.map((c) => (
-                  <div
-                    key={c.id}
-                    className="w-6 h-8 border-2 border-[#1B3A5A] bg-[#5B9BD5] shadow-[inset_1px_1px_0_#A9D1F7]"
-                    aria-label="비공개 바닥패"
-                  />
-                ))
-              : state.kitty.map((c) => <PlayingCard key={c.id} card={c} size="sm" />)}
-          </div>
+            {/* 3 Kitty Cards */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-[12px] text-white/80 mr-1">바닥패</span>
+              {state.phase === 'bidding'
+                ? state.kitty.map((c) => (
+                    <div
+                      key={c.id}
+                      className="w-6 h-8 border-2 border-[#1B3A5A] bg-[#5B9BD5] shadow-[inset_1px_1px_0_#A9D1F7]"
+                      aria-label="비공개 바닥패"
+                    />
+                  ))
+                : state.kitty.map((c) => <PlayingCard key={c.id} card={c} size="sm" />)}
+            </div>
 
-          <div className="flex items-center gap-2">
-            {isSpectator && (
+            <div className="flex items-center gap-2">
+              {isSpectator && !hasHumanPlayers && (
+                <button
+                  type="button"
+                  onClick={() => setPeekSpectator((v) => !v)}
+                  className="px-btn h-7 px-2.5 text-[12px] font-bold"
+                >
+                  {peekSpectator ? '봇 패 숨기기' : '봇 패 엿보기'}
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setPeekSpectator((v) => !v)}
-                className="px-btn h-7 px-2.5 text-[12px] font-bold"
+                aria-pressed={showRankings}
+                onClick={() => {
+                  sound.play('click');
+                  setShowRankings((v) => !v);
+                }}
+                className="px-btn h-7 px-2.5 text-[12px] font-bold whitespace-nowrap"
               >
-                {peekSpectator ? '봇 패 숨기기' : '봇 패 엿보기'}
+                {showRankings ? '족보 끄기' : '족보 보기'}
               </button>
-            )}
-            <span className="font-bold text-[#FEF08A] whitespace-nowrap">
-              {state.phase === 'summary'
-                ? '경기 종료'
-                : isMyTurn
-                  ? state.phase === 'bidding'
-                    ? '내 입찰 차례'
-                    : '내 차례'
-                  : `${players[state.turnIndex]?.nickname} 차례`}
-            </span>
+              <span className="font-bold text-[#FEF08A] whitespace-nowrap">
+                {state.phase === 'summary'
+                  ? '경기 종료'
+                  : isMyTurn
+                    ? state.phase === 'bidding'
+                      ? '내 입찰 차례'
+                      : '내 차례'
+                    : `${players[state.turnIndex]?.nickname ?? '플레이어'} 차례`}
+              </span>
+            </div>
           </div>
+          {showRankings && (
+            <HandRankingsPanel game="doudizhu" onClose={() => setShowRankings(false)} />
+          )}
         </div>
 
         {/* Opponents Row */}
@@ -469,6 +535,7 @@ export function DoudizhuGame({
             const roleLabel =
               state.landlordIndex < 0 ? '미정' : isLandlord ? '지주' : '소작농';
             const action = state.lastAction[idx];
+            const handLen = (state.hands[idx] ?? []).length;
             return (
               <div
                 key={seat.id}
@@ -478,9 +545,10 @@ export function DoudizhuGame({
                     : 'border-[#224568] bg-[#F2F8FF]/95 text-[#1B3C5D]'
                 }`}
               >
-                <div className="flex items-center gap-2">
-                  <AvatarScene avatar={seat.avatar} style={seat.avatarStyle} mode="portrait" className="w-8 h-8" />
-                  <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2.5">
+                  <AvatarScene avatar={seat.avatar} style={seat.avatarStyle} mode="portrait" className="hidden sm:block" />
+                  <PixelAvatar avatar={seat.avatar} className="w-8 h-8 sm:hidden" />
+                  <div className="min-w-0 flex-1 space-y-1">
                     <OverflowText as="p" className="text-xs font-bold">{seat.nickname}</OverflowText>
                     <p className="text-[12px] text-[#4C6E91] tabular-nums flex items-center gap-1">
                       {state.landlordIndex >= 0 && (
@@ -492,17 +560,17 @@ export function DoudizhuGame({
                       )}
                       <span className={isLandlord ? 'font-bold text-[#9A5B00]' : ''}>{roleLabel}</span>
                       <span aria-hidden="true">·</span>
-                      <span>{state.hands[idx].length}장</span>
+                      <span>{handLen}장</span>
                     </p>
+                    <div className="flex items-center justify-between gap-2 min-h-[24px]">
+                      <CardBackStack count={handLen} compact />
+                      {action && (
+                        <span className="text-[12px] font-bold text-[#1D4ED8] whitespace-nowrap">
+                          {action}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                </div>
-                <div className="flex items-center justify-between gap-2 mt-1.5 min-h-[28px]">
-                  <CardBackStack count={state.hands[idx].length} compact />
-                  {action && (
-                    <span className="text-[12px] font-bold text-[#1D4ED8] whitespace-nowrap">
-                      {action}
-                    </span>
-                  )}
                 </div>
               </div>
             );
@@ -519,7 +587,7 @@ export function DoudizhuGame({
               </div>
               <p className="text-xs text-[#3C6084] tabular-nums">
                 현재 최고 입찰: <strong>{state.highBid > 0 ? `${state.highBid}점` : '없음'}</strong>
-                {state.highBidder >= 0 ? ` (${players[state.highBidder].nickname})` : ''}
+                {state.highBidder >= 0 ? ` (${players[state.highBidder]?.nickname ?? '플레이어'})` : ''}
               </p>
               {isMyTurn ? (
                 <div className="grid grid-cols-4 gap-1.5">
@@ -582,7 +650,7 @@ export function DoudizhuGame({
         </div>
 
         {/* Bottom Player / Spectator Hand */}
-        {isSpectator ? (
+        {isSpectator || myIndex < 0 || !mySeat ? (
           <div className="bg-[#122D46]/70 border-2 border-white/25 p-2.5 text-white text-xs">
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <span className="inline-flex items-center gap-1.5 font-bold">
@@ -590,12 +658,12 @@ export function DoudizhuGame({
                 관전 모드 · 투지주 1:2 실시간 관전
               </span>
               <span className="text-white/80">
-                현재 턴: {players[state.turnIndex]?.nickname}
+                현재 턴: {players[state.turnIndex]?.nickname ?? '플레이어'}
               </span>
             </div>
-            {peekSpectator && state.hands[state.turnIndex] && (
+            {!hasHumanPlayers && peekSpectator && state.hands[state.turnIndex] && (
               <div className="flex items-center overflow-x-auto pb-1 pt-1">
-                {sortHand(state.hands[state.turnIndex], 'rank', false, false).map((c) => (
+                {sortHand(state.hands[state.turnIndex] ?? [], 'rank', false, false).map((c) => (
                   <PlayingCard key={c.id} card={c} size="sm" overlap />
                 ))}
               </div>
@@ -605,9 +673,9 @@ export function DoudizhuGame({
           <div className="bg-[#122D46]/55 border-2 border-white/20 p-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs text-white">
               <div className="flex items-center gap-2">
-                <AvatarScene avatar={players[myIndex].avatar} style={players[myIndex].avatarStyle} mode="portrait" className="w-6 h-6" />
+                <PixelAvatar avatar={mySeat.avatar} className="w-6 h-6" />
                 <span className="font-bold">
-                  {players[myIndex].nickname} ({myHand.length}장)
+                  {mySeat.nickname} ({myHand.length}장)
                 </span>
                 {state.landlordIndex >= 0 && (
                   <span className="font-bold text-[#FDE047] inline-flex items-center gap-1">
@@ -671,27 +739,30 @@ export function DoudizhuGame({
               </div>
             </div>
 
-            <div className="flex items-end justify-start sm:justify-center overflow-x-auto pt-6 pb-2 px-2 min-h-[118px]">
-              {sortedMyHand.map((card) => {
-                const selected = selectedIds.has(card.id);
-                const playable =
-                  isMyTurn && state.phase === 'playing' && settings.highlightPlayable && playableIds.has(card.id);
-                const dimmed =
-                  isMyTurn && state.phase === 'playing' && settings.highlightPlayable && Boolean(state.pile) && !playable && !selected;
-                return (
-                  <PlayingCard
-                    key={card.id}
-                    card={card}
-                    size="md"
-                    overlap
-                    selected={selected}
-                    playable={playable}
-                    dimmed={dimmed}
-                    disabled={!isMyTurn || state.phase !== 'playing'}
-                    onClick={() => toggleCard(card.id)}
-                  />
-                );
-              })}
+            <div className="flex items-end gap-3">
+              <AvatarScene avatar={mySeat.avatar} style={mySeat.avatarStyle} mode="portrait" className="hidden xl:block self-center" />
+              <div className="flex-1 flex items-end justify-start sm:justify-center overflow-x-auto pt-6 pb-2 px-2 min-h-[118px]">
+                {sortedMyHand.map((card) => {
+                  const selected = selectedIds.has(card.id);
+                  const playable =
+                    isMyTurn && state.phase === 'playing' && settings.highlightPlayable && playableIds.has(card.id);
+                  const dimmed =
+                    isMyTurn && state.phase === 'playing' && settings.highlightPlayable && Boolean(state.pile) && !playable && !selected;
+                  return (
+                    <PlayingCard
+                      key={card.id}
+                      card={card}
+                      size="md"
+                      overlap
+                      selected={selected}
+                      playable={playable}
+                      dimmed={dimmed}
+                      disabled={!isMyTurn || state.phase !== 'playing'}
+                      onClick={() => toggleCard(card.id)}
+                    />
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
@@ -708,7 +779,7 @@ export function DoudizhuGame({
               </header>
               <div className="p-4 space-y-3 bg-[#F4FAFF] text-xs">
                 <p className="text-[#264B70] tabular-nums">
-                  최종 배수 <strong>×{state.multiplier}</strong> · 내 폭탄 사용 <strong>{state.bombsByMe}회</strong>
+                  최종 배수 <strong>×{state.multiplier}</strong> · 내 폭탄 사용 <strong>{myBombsRef.current}회</strong>
                 </p>
                 <div className="divide-y divide-[#CBE1F6] border-2 border-[#6B95BD] bg-white">
                   {players.map((seat, idx) => {
@@ -722,25 +793,30 @@ export function DoudizhuGame({
                         }`}
                       >
                         <div className="flex items-center gap-2">
-                          <AvatarScene avatar={seat.avatar} style={seat.avatarStyle} mode="portrait" className="w-6 h-6" />
+                          <PixelAvatar avatar={seat.avatar} className="w-6 h-6" />
                           <span>
                             {seat.nickname} ({isL ? '지주' : '소작농'})
                           </span>
                         </div>
                         <span className={won ? 'font-bold text-[#1E6B45]' : 'text-[#7A90A8]'}>
-                          {won ? '승리' : `패배 (${state.hands[idx].length}장 남음)`}
+                          {won ? '승리' : `패배 (${(state.hands[idx] ?? []).length}장 남음)`}
                         </span>
                       </div>
                     );
                   })}
                 </div>
-                <div className="flex items-center justify-end gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {!canRematch && !isSpectator && (
+                    <span className="text-xs text-[#4C6E91] mr-auto">방장이 다음 판을 시작합니다</span>
+                  )}
                   <button type="button" onClick={onBackToWaiting} className="px-btn h-10 px-4 font-bold">
                     대기실로
                   </button>
-                  <button type="button" onClick={handleRestart} className="px-btn-gold h-10 px-5">
-                    다시 하기
-                  </button>
+                  {canRematch && (
+                    <button type="button" onClick={handleRestart} className="px-btn-gold h-10 px-5">
+                      다시 하기
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

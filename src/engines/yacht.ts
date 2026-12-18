@@ -153,8 +153,9 @@ export function chooseBotYachtLocks(dice: number[], sheet: YachtScoreSheet): boo
   return dice.map((d) => d >= 5);
 }
 
-export function chooseBotYachtCategory(dice: number[], sheet: YachtScoreSheet): YachtCategory {
+export function chooseBotYachtCategory(dice: number[], sheet: YachtScoreSheet): YachtCategory | null {
   const open = ALL_CATEGORIES.filter((c) => sheet[c] === undefined);
+  if (open.length === 0) return null;
   let bestCat = open[0];
   let bestWeight = -999;
 

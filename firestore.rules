@@ -28,6 +28,10 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'yangdk02@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -50,15 +54,20 @@ service cloud.firestore {
         && game in ['daifugo', 'doudizhu', 'yacht'];
     }
 
+    function isValidBotSpeed(speed) {
+      return speed is string && speed.size() >= 1 && speed.size() <= 16
+        && speed in ['fast', 'normal', 'slow'];
+    }
+
     function isValidSettings(s) {
       return s is map
-        && s.keys().hasAll(['sfxEnabled', 'sfxVolume', 'highlightPlayable', 'defaultSort', 'botSpeed', 'theme'])
+        && s.keys().hasAll(['sfxEnabled', 'sfxVolume', 'highlightPlayable', 'defaultSort', 'theme'])
         && s.keys().hasOnly(['sfxEnabled', 'sfxVolume', 'highlightPlayable', 'defaultSort', 'botSpeed', 'theme'])
         && s.sfxEnabled is bool
         && isNonNegInt(s.sfxVolume, 100)
         && s.highlightPlayable is bool
         && s.defaultSort is string && s.defaultSort.size() <= 16 && s.defaultSort in ['rank', 'count']
-        && s.botSpeed is string && s.botSpeed.size() <= 16 && s.botSpeed in ['fast', 'normal', 'slow']
+        && (!s.keys().hasAny(['botSpeed']) || isValidBotSpeed(s.botSpeed))
         && s.theme is string && s.theme.size() <= 16 && s.theme in ['sky', 'teal', 'lavender'];
     }
 
@@ -157,7 +166,8 @@ service cloud.firestore {
 
     function canEquipAvatarStyle(style, previous) {
       return isValidAvatarStyle(style) && (
-        canEquipFrom([], style, previous)
+        isAdmin()
+        || canEquipFrom([], style, previous)
         || canEquipFrom(get(/databases/$(database)/documents/users/$(request.auth.uid)/avatarWallet/current).data.owned, style, previous)
       );
     }
@@ -175,12 +185,71 @@ service cloud.firestore {
         && seat.isReady is bool;
     }
 
-    function isValidCancelProposal(cp) {
+    function isValidSpectator(spec) {
+      return spec is map
+        && spec.keys().hasAll(['id', 'nickname', 'avatar'])
+        && spec.keys().hasOnly(['id', 'nickname', 'avatar'])
+        && isValidId(spec.id)
+        && spec.nickname is string && spec.nickname.size() >= 1 && spec.nickname.size() <= 20
+        && isValidAvatar(spec.avatar);
+    }
+
+    function isRoomMemberData(roomData, userId) {
+      return roomData.hostId == userId
+        || (roomData.participantIds is list && roomData.participantIds.hasAny([userId]))
+        || (roomData.spectatorIds is list && roomData.spectatorIds.hasAny([userId]));
+    }
+
+    function isRoomMember(roomId) {
+      let roomPath = /databases/$(database)/documents/rooms/$(roomId);
+      return exists(roomPath) && isRoomMemberData(get(roomPath).data, request.auth.uid);
+    }
+
+    function isMatchParticipantData(data, userId) {
+      return data.ownerId == userId
+        || (data.keys().hasAny(['participantIds']) && data.participantIds is list && data.participantIds.hasAny([userId]));
+    }
+
+    function isSpectatorOfRoom(roomId, userId) {
+      let roomPath = /databases/$(database)/documents/rooms/$(roomId);
+      return exists(roomPath)
+        && get(roomPath).data.spectatorIds is list
+        && get(roomPath).data.spectatorIds.hasAny([userId]);
+    }
+
+    function isRoomSpectator(matchData, userId) {
+      let roomId = matchData.get('roomId', null);
+      return roomId is string && isValidId(roomId) && isSpectatorOfRoom(roomId, userId);
+    }
+
+    function isCurrentTurnHuman(matchData, userId) {
+      let idx = matchData.gameState.turnIndex;
+      return idx is int && idx >= 0 && idx < matchData.seats.size()
+        && matchData.seats[idx].isBot == false
+        && matchData.seats[idx].id == userId;
+    }
+
+    function isSelfOnlyIdSetChange(beforeList, afterList, maxLen) {
+      let beforeSet = beforeList.toSet();
+      let afterSet = afterList.toSet();
+      let removed = beforeSet.difference(afterSet);
+      let added = afterSet.difference(beforeSet);
+      return afterList.size() <= maxLen
+        && afterSet.size() == afterList.size()
+        && (removed.size() == 0 || removed.hasOnly([request.auth.uid]))
+        && (added.size() == 0 || added.hasOnly([request.auth.uid]));
+    }
+
+    function isSelfOnlyIdListChange(beforeList, afterList, maxLen) {
+      return beforeList is list && afterList is list && isSelfOnlyIdSetChange(beforeList, afterList, maxLen);
+    }
+
+    function isValidCancelProposal(cp, matchData) {
       return cp == null || (
         cp is map
         && cp.keys().hasAll(['proposedBy', 'reason', 'votes', 'status', 'rejectedBy'])
         && cp.keys().hasOnly(['proposedBy', 'reason', 'votes', 'status', 'rejectedBy'])
-        && isValidId(cp.proposedBy) && cp.proposedBy == request.auth.uid
+        && isValidId(cp.proposedBy) && isMatchParticipantData(matchData, cp.proposedBy)
         && cp.reason is string && cp.reason.size() <= 80
         && cp.votes is map && cp.votes.keys().size() <= 6
         && cp.status is string && cp.status.size() <= 16 && cp.status in ['pending', 'accepted', 'rejected']
@@ -250,12 +319,30 @@ service cloud.firestore {
         && controllerId.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidRoomLinkDocs(matchId, data, roomBefore, roomAfter) {
+      return roomBefore.hostId == request.auth.uid
+        && roomBefore.status == 'waiting'
+        && roomBefore.activeMatchId == null
+        && roomAfter.status == 'playing'
+        && roomAfter.activeMatchId == matchId
+        && (
+          !data.keys().hasAny(['participantIds'])
+          || data.participantIds.toSet().hasOnly(roomBefore.participantIds.concat([request.auth.uid]))
+        );
+    }
+
+    function isValidRoomLinkOnCreate(matchId, data) {
+      let roomPath = /databases/$(database)/documents/rooms/$(data.roomId);
+      return exists(roomPath)
+        && isValidRoomLinkDocs(matchId, data, get(roomPath).data, getAfter(roomPath).data);
+    }
+
     function isValidNewMatch(matchId) {
       let data = request.resource.data;
       let user = /databases/$(database)/documents/users/$(request.auth.uid);
-      return data.size() == (data.keys().hasAny(['botSpeed']) ? 17 : 16)
-        && data.keys().hasOnly(['matchId', 'ownerId', 'roomCode', 'roomTitle', 'game', 'maxPlayers', 'status', 'endReason', 'controllerId', 'revision', 'seats', 'gameState', 'cancelProposal', 'cancelAttempts', 'createdAt', 'updatedAt', 'botSpeed'])
-        && data.get('botSpeed', 'normal') in ['fast', 'normal', 'slow']
+      return data.keys().hasAll(['matchId', 'ownerId', 'roomCode', 'roomTitle', 'game', 'maxPlayers', 'status', 'endReason', 'controllerId', 'revision', 'seats', 'gameState', 'cancelProposal', 'cancelAttempts', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['matchId', 'ownerId', 'roomCode', 'roomTitle', 'game', 'maxPlayers', 'status', 'endReason', 'controllerId', 'revision', 'seats', 'gameState', 'cancelProposal', 'cancelAttempts', 'createdAt', 'updatedAt', 'botSpeed', 'roomId', 'participantIds'])
+        && isValidBotSpeed(data.get('botSpeed', 'normal'))
         && data.matchId == matchId && isValidId(data.ownerId) && data.ownerId == request.auth.uid
         && data.status == 'playing' && data.endReason == null
         && data.revision is int && data.revision == 0
@@ -265,7 +352,18 @@ service cloud.firestore {
         && data.roomTitle is string && data.roomTitle.size() >= 1 && data.roomTitle.size() <= 40
         && data.maxPlayers is int && data.maxPlayers >= 1 && data.maxPlayers <= 6
         && isValidControllerId(data.controllerId)
-        && data.seats is list && data.seats.size() >= 1 && data.seats.size() <= 6 && isValidSeat(data.seats[0])
+        && data.seats is list && data.seats.size() >= 1 && data.seats.size() <= 6 && isValidSeat(data.seats[0]) && isValidSeat(data.seats[data.seats.size() - 1])
+        && (
+          !data.keys().hasAny(['participantIds'])
+          || (
+            data.participantIds is list
+            && data.participantIds.size() >= 1 && data.participantIds.size() <= 6
+            && data.participantIds.hasAny([request.auth.uid])
+            && isValidId(data.participantIds[0])
+            && isValidId(data.participantIds[data.participantIds.size() - 1])
+          )
+        )
+        && (!data.keys().hasAny(['roomId']) || (isValidId(data.roomId) && isValidRoomLinkOnCreate(matchId, data)))
         && get(user).data.activeMatchId == null
         && getAfter(user).data.activeMatchId == matchId
         && isValidGameState(data.game, data.gameState);
@@ -277,57 +375,312 @@ service cloud.firestore {
         || (status == 'cancelled' && reason in ['mutual_cancel', 'solo_cancel']);
     }
 
+    function isSeatNotOtherHuman(seats, i) {
+      return i >= seats.size() || seats[i].isBot == true || seats[i].id == request.auth.uid;
+    }
+
+    function hasNoOtherHumanSeat(seats) {
+      return isSeatNotOtherHuman(seats, 0)
+        && isSeatNotOtherHuman(seats, 1)
+        && isSeatNotOtherHuman(seats, 2)
+        && isSeatNotOtherHuman(seats, 3)
+        && isSeatNotOtherHuman(seats, 4)
+        && isSeatNotOtherHuman(seats, 5);
+    }
+
+    function isOtherVotePending(seats, votes, i) {
+      return i >= seats.size() || seats[i].isBot == true || seats[i].id == request.auth.uid || votes.get(seats[i].id, 'pending') == 'pending';
+    }
+
+    function isHumanSeatAccepted(seats, votes, i) {
+      return i >= seats.size() || seats[i].isBot == true || votes.get(seats[i].id, '') == 'accept';
+    }
+
+    function allHumanSeatsAccepted(seats, votes) {
+      return isHumanSeatAccepted(seats, votes, 0)
+        && isHumanSeatAccepted(seats, votes, 1)
+        && isHumanSeatAccepted(seats, votes, 2)
+        && isHumanSeatAccepted(seats, votes, 3)
+        && isHumanSeatAccepted(seats, votes, 4)
+        && isHumanSeatAccepted(seats, votes, 5);
+    }
+
     function isNewCancelProposal(before, after) {
       let user = /databases/$(database)/documents/users/$(request.auth.uid);
       let account = get(user).data;
-      return after.cancelProposal != null && after.cancelProposal.status == 'pending'
+      let cp = after.cancelProposal;
+      return cp != null
+        && cp.status == 'pending'
+        && cp.proposedBy == request.auth.uid
+        && cp.rejectedBy == null
+        && (cp.votes.size() == 0 || cp.votes.values().hasOnly(['accept', 'pending']))
+        && isOtherVotePending(before.seats, cp.votes, 0)
+        && isOtherVotePending(before.seats, cp.votes, 1)
+        && isOtherVotePending(before.seats, cp.votes, 2)
+        && isOtherVotePending(before.seats, cp.votes, 3)
+        && isOtherVotePending(before.seats, cp.votes, 4)
+        && isOtherVotePending(before.seats, cp.votes, 5)
         && (before.cancelProposal == null || before.cancelProposal.status != 'pending')
         && after.cancelAttempts == before.cancelAttempts + 1
         && account.activeMatchId == before.matchId
         && getAfter(user).data.get('cancelQuota', null) != account.get('cancelQuota', null);
     }
 
+    function isValidPendingCancelUpdate(before, after) {
+      let prev = before.cancelProposal;
+      let next = after.cancelProposal;
+      return prev != null && prev.status == 'pending'
+        && after.cancelAttempts == before.cancelAttempts
+        && (
+          (next == null && (prev.proposedBy == request.auth.uid || before.ownerId == request.auth.uid))
+          || (
+            next != null
+            && next.proposedBy == prev.proposedBy
+            && next.reason == prev.reason
+            && next.votes.diff(prev.votes).affectedKeys().hasOnly([request.auth.uid])
+            && next.votes.get(request.auth.uid, '') in ['accept', 'reject']
+          )
+        );
+    }
+
+    function isValidCancelConclusion(before, after) {
+      let prev = before.cancelProposal;
+      let next = after.cancelProposal;
+      return hasNoOtherHumanSeat(before.seats) || (
+        prev != null && prev.status == 'pending'
+        && next != null
+        && next.proposedBy == prev.proposedBy
+        && next.reason == prev.reason
+        && next.status == 'accepted'
+        && allHumanSeatsAccepted(before.seats, next.votes)
+        && (next.votes.size() == 0 || next.votes.values().hasOnly(['accept', 'pending']))
+        && next.votes.diff(prev.votes).affectedKeys().hasOnly([request.auth.uid])
+        && next.votes.get(request.auth.uid, '') == 'accept'
+      );
+    }
+
     function isValidMatchUpdate(matchId) {
       let before = resource.data;
       let after = request.resource.data;
       let changed = after.diff(before).affectedKeys();
-      return before.ownerId == request.auth.uid
+      let user = /databases/$(database)/documents/users/$(request.auth.uid);
+      return isMatchParticipantData(before, request.auth.uid)
         && before.status == 'playing'
         && after.updatedAt == request.time
         && (
-          // Taking over a match validates only the fields sent by the new controller.
-          (changed.hasOnly(['controllerId', 'updatedAt']) && isValidControllerId(after.controllerId))
+          // Taking over match control is reserved for the match owner.
+          (before.ownerId == request.auth.uid && changed.hasOnly(['controllerId', 'updatedAt']) && isValidControllerId(after.controllerId))
           || (
             after.controllerId == before.controllerId
             && (
+              (before.ownerId == request.auth.uid && changed.hasOnly(['botSpeed', 'updatedAt']) && isValidBotSpeed(after.botSpeed))
+              ||
               (
                 changed.hasOnly(['gameState', 'revision', 'updatedAt'])
                 && isNonNegInt(after.revision, 1000000) && after.revision >= before.revision
                 && isValidGameState(before.game, after.gameState)
+                && (before.ownerId == request.auth.uid || isCurrentTurnHuman(before, request.auth.uid))
               )
               || (
                 changed.hasOnly(['cancelProposal', 'cancelAttempts', 'updatedAt'])
                 && isNonNegInt(after.cancelAttempts, 1000000)
-                && isValidCancelProposal(after.cancelProposal)
-                && (
-                  isNewCancelProposal(before, after)
-                  || (before.cancelProposal != null && before.cancelProposal.status == 'pending'
-                    && after.cancelAttempts == before.cancelAttempts)
-                )
+                && isValidCancelProposal(after.cancelProposal, before)
+                && (isNewCancelProposal(before, after) || isValidPendingCancelUpdate(before, after))
               )
               || (
-                changed.hasOnly(['status', 'endReason', 'gameState', 'cancelProposal', 'cancelAttempts', 'revision', 'updatedAt'])
+                changed.hasOnly(['status', 'endReason', 'gameState', 'cancelProposal', 'cancelAttempts', 'revision', 'forfeitedBy', 'updatedAt'])
                 && isValidTerminalPair(after.status, after.endReason)
                 && isNonNegInt(after.revision, 1000000) && after.revision >= before.revision
                 && isNonNegInt(after.cancelAttempts, 1000000) && after.cancelAttempts == before.cancelAttempts
                 && (!changed.hasAny(['gameState']) || isValidGameState(before.game, after.gameState))
-                && (!changed.hasAny(['cancelProposal']) || isValidCancelProposal(after.cancelProposal))
-                && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeMatchId == matchId
-                && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeMatchId == null
+                && (!changed.hasAny(['cancelProposal']) || isValidCancelProposal(after.cancelProposal, before))
+                && (!changed.hasAny(['forfeitedBy']) || (after.status == 'forfeited' && after.forfeitedBy == request.auth.uid))
+                && (after.status != 'forfeited' || before.ownerId == request.auth.uid || (after.keys().hasAny(['forfeitedBy']) && after.forfeitedBy == request.auth.uid))
+                && (after.status != 'finished' || before.ownerId == request.auth.uid || isCurrentTurnHuman(before, request.auth.uid) || before.gameState.phase == 'summary')
+                && (after.status != 'cancelled' || isValidCancelConclusion(before, after))
+                && (after.endReason != 'solo_cancel' || hasNoOtherHumanSeat(before.seats))
+                && get(user).data.activeMatchId == matchId
+                && getAfter(user).data.activeMatchId == null
               )
             )
           )
         );
+    }
+
+    function isValidRoomCreate(roomId) {
+      let data = request.resource.data;
+      return data is map
+        && data.keys().hasAll(['roomId', 'code', 'title', 'game', 'maxPlayers', 'status', 'hostId', 'botSpeed', 'allowSpectators', 'isPrivate', 'passwordHash', 'seats', 'participantIds', 'spectators', 'spectatorIds', 'activeMatchId', 'isPublic', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['roomId', 'code', 'title', 'game', 'maxPlayers', 'status', 'hostId', 'botSpeed', 'allowSpectators', 'isPrivate', 'passwordHash', 'seats', 'participantIds', 'spectators', 'spectatorIds', 'activeMatchId', 'isPublic', 'createdAt', 'updatedAt'])
+        && data.roomId == roomId
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 12
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 32
+        && isValidGame(data.game)
+        && data.maxPlayers is int && data.maxPlayers >= 1 && data.maxPlayers <= 6
+        && data.status == 'waiting'
+        && isValidId(data.hostId) && data.hostId == request.auth.uid
+        && isValidBotSpeed(data.botSpeed)
+        && data.allowSpectators is bool
+        && data.isPrivate is bool
+        && (data.passwordHash == null
+          ? !data.isPrivate
+          : (data.isPrivate && data.passwordHash is string && data.passwordHash.size() == 64 && data.passwordHash.matches('^[a-f0-9]{64}$')))
+        && data.seats is list && data.seats.size() >= 1 && data.seats.size() <= data.maxPlayers
+        && isValidSeat(data.seats[0]) && isValidSeat(data.seats[data.seats.size() - 1])
+        && data.seats[0].id == request.auth.uid && data.seats[0].isBot == false && data.seats[0].isHost == true
+        && data.participantIds is list && data.participantIds.size() == 1 && data.participantIds[0] == request.auth.uid
+        && data.spectators is list && data.spectators.size() == 0
+        && data.spectatorIds is list && data.spectatorIds.size() == 0
+        && data.activeMatchId == null
+        && data.isPublic == true
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidRoomSeatBounds(seats, maxLen) {
+      return seats is list && seats.size() <= maxLen
+        && (seats.size() == 0 || (isValidSeat(seats[0]) && isValidSeat(seats[seats.size() - 1])));
+    }
+
+    function isValidRoomSpectatorBounds(specs, idList) {
+      return specs is list && specs.size() == idList.size() && specs.size() <= 12
+        && (specs.size() == 0 || (isValidSpectator(specs[0]) && isValidSpectator(specs[specs.size() - 1])));
+    }
+
+    function isSeatPreservedForOther(beforeSeats, afterSeats, i) {
+      return i >= beforeSeats.size()
+        || (i < afterSeats.size() && (
+          beforeSeats[i].id == request.auth.uid
+            ? (isValidSeat(afterSeats[i]) && afterSeats[i].id == request.auth.uid && afterSeats[i].isBot == false && afterSeats[i].isHost == false)
+            : afterSeats[i] == beforeSeats[i]
+        ));
+    }
+
+    function isSeatNotSelf(seats, i) {
+      return i >= seats.size() || seats[i].id != request.auth.uid;
+    }
+
+    function isValidNonHostSeatChange(beforeSeats, afterSeats, beforePids, afterPids) {
+      return (afterSeats.size() - beforeSeats.size() == afterPids.size() - beforePids.size()) && (
+        (
+          afterSeats.size() == beforeSeats.size()
+          && isSeatPreservedForOther(beforeSeats, afterSeats, 0)
+          && isSeatPreservedForOther(beforeSeats, afterSeats, 1)
+          && isSeatPreservedForOther(beforeSeats, afterSeats, 2)
+          && isSeatPreservedForOther(beforeSeats, afterSeats, 3)
+          && isSeatPreservedForOther(beforeSeats, afterSeats, 4)
+          && isSeatPreservedForOther(beforeSeats, afterSeats, 5)
+        )
+        || (
+          afterSeats.size() == beforeSeats.size() + 1
+          && afterSeats.hasAll(beforeSeats)
+          && afterSeats[afterSeats.size() - 1].id == request.auth.uid
+          && afterSeats[afterSeats.size() - 1].isBot == false
+          && afterSeats[afterSeats.size() - 1].isHost == false
+        )
+        || (
+          afterSeats.size() == beforeSeats.size() - 1
+          && beforeSeats.hasAll(afterSeats)
+          && isSeatNotSelf(afterSeats, 0)
+          && isSeatNotSelf(afterSeats, 1)
+          && isSeatNotSelf(afterSeats, 2)
+          && isSeatNotSelf(afterSeats, 3)
+          && isSeatNotSelf(afterSeats, 4)
+        )
+      );
+    }
+
+    function isValidRoomUpdate(roomId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let changed = after.diff(before).affectedKeys();
+      return after.updatedAt == request.time && (
+        (
+          before.status == 'waiting'
+          && changed.hasOnly(['hostId', 'seats', 'participantIds', 'spectators', 'spectatorIds', 'updatedAt'])
+          && isSelfOnlyIdListChange(before.participantIds, after.participantIds, before.maxPlayers)
+          && isSelfOnlyIdListChange(before.spectatorIds, after.spectatorIds, 12)
+          && (before.allowSpectators || after.spectatorIds.size() <= before.spectatorIds.size())
+          && isValidRoomSeatBounds(after.seats, before.maxPlayers)
+          && isValidRoomSpectatorBounds(after.spectators, after.spectatorIds)
+          && (before.hostId == request.auth.uid || isValidNonHostSeatChange(before.seats, after.seats, before.participantIds, after.participantIds))
+          && after.participantIds.size() + after.spectatorIds.size() >= 1
+          && (
+            after.hostId == before.hostId
+            || (
+              before.hostId == request.auth.uid
+              && isValidId(after.hostId)
+              && (after.participantIds.hasAny([after.hostId]) || after.spectatorIds.hasAny([after.hostId]))
+            )
+          )
+          && (isRoomMemberData(before, request.auth.uid) || after.participantIds.hasAny([request.auth.uid]) || after.spectatorIds.hasAny([request.auth.uid]))
+        )
+        || (
+          before.status == 'waiting' && after.status == 'playing'
+          && before.hostId == request.auth.uid
+          && before.activeMatchId == null && isValidId(after.activeMatchId)
+          && changed.hasOnly(['status', 'activeMatchId', 'updatedAt'])
+          && getAfter(/databases/$(database)/documents/matches/$(after.activeMatchId)).data.status == 'playing'
+          && getAfter(/databases/$(database)/documents/matches/$(after.activeMatchId)).data.ownerId == request.auth.uid
+          && getAfter(/databases/$(database)/documents/matches/$(after.activeMatchId)).data.get('roomId', null) == roomId
+        )
+        || (
+          before.status == 'playing'
+          && changed.hasOnly(['spectators', 'spectatorIds', 'updatedAt'])
+          && isSelfOnlyIdListChange(before.spectatorIds, after.spectatorIds, 12)
+          && (before.allowSpectators || after.spectatorIds.size() <= before.spectatorIds.size())
+          && isValidRoomSpectatorBounds(after.spectators, after.spectatorIds)
+        )
+        || (
+          before.status == 'playing' && after.status == 'waiting'
+          && isValidId(before.activeMatchId) && after.activeMatchId == null
+          && changed.hasOnly(['status', 'activeMatchId', 'seats', 'updatedAt'])
+          && isValidRoomSeatBounds(after.seats, before.maxPlayers)
+          && after.seats.size() == before.seats.size()
+          && isMatchParticipantData(get(/databases/$(database)/documents/matches/$(before.activeMatchId)).data, request.auth.uid)
+          && getAfter(/databases/$(database)/documents/matches/$(before.activeMatchId)).data.status in ['finished', 'forfeited', 'cancelled']
+        )
+        || (
+          before.hostId == request.auth.uid
+          && changed.hasOnly(['botSpeed', 'updatedAt'])
+          && isValidBotSpeed(after.botSpeed)
+        )
+      );
+    }
+
+    function isValidRoomDelete() {
+      let before = resource.data;
+      let pSet = before.participantIds.toSet();
+      let sSet = before.spectatorIds.toSet();
+      return before.status == 'waiting'
+        && before.hostId == request.auth.uid
+        && (pSet.size() == 0 || pSet.hasOnly([request.auth.uid]))
+        && (sSet.size() == 0 || sSet.hasOnly([request.auth.uid]));
+    }
+
+    function isValidRoomMessage(data) {
+      return data is map
+        && data.keys().hasAll(['senderId', 'senderName', 'senderAvatar', 'text', 'isSystem', 'createdAt'])
+        && data.keys().hasOnly(['senderId', 'senderName', 'senderAvatar', 'text', 'isSystem', 'createdAt'])
+        && isValidId(data.senderId) && data.senderId == request.auth.uid
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 20
+        && data.isSystem is bool
+        && (data.isSystem ? data.senderAvatar == null : isValidAvatar(data.senderAvatar))
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 120
+        && data.createdAt == request.time;
+    }
+
+    function isValidLobbyMessage(data) {
+      return data is map
+        && data.keys().hasAll(['channel', 'senderId', 'senderName', 'senderAvatar', 'text', 'isSystem', 'createdAt'])
+        && data.keys().hasOnly(['channel', 'senderId', 'senderName', 'senderAvatar', 'text', 'isSystem', 'createdAt'])
+        && data.channel == 'lobby'
+        && isValidId(data.senderId) && data.senderId == request.auth.uid
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 20
+        && isValidAvatar(data.senderAvatar)
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 120
+        && data.isSystem == false
+        && data.createdAt == request.time;
     }
 
     function isValidLeaderboard(data, userId) {
@@ -342,9 +695,44 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isPlayingMatchOwnedAfterWrite(matchId) {
+    function isValidFriendUid(id) {
+      return id is string && id.size() >= 1 && id.size() <= 60 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidFriendProfile(p) {
+      return p is map
+        && p.keys().hasAll(['nickname', 'avatar'])
+        && p.keys().hasOnly(['nickname', 'avatar'])
+        && p.nickname is string && p.nickname.size() >= 1 && p.nickname.size() <= 20
+        && isValidAvatar(p.avatar);
+    }
+
+    function isValidFriendship(data, friendshipId) {
+      return data is map
+        && data.keys().hasAll(['users', 'requesterId', 'addresseeId', 'status', 'profiles', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['users', 'requesterId', 'addresseeId', 'status', 'profiles', 'createdAt', 'updatedAt'])
+        && isValidFriendUid(data.requesterId) && isValidFriendUid(data.addresseeId)
+        && data.requesterId != data.addresseeId
+        && friendshipId == (data.requesterId < data.addresseeId ? data.requesterId + '_' + data.addresseeId : data.addresseeId + '_' + data.requesterId)
+        && data.users is list && data.users.size() == 2
+        && isValidFriendUid(data.users[0]) && isValidFriendUid(data.users[1])
+        && data.users[0] < data.users[1]
+        && data.users.toSet().hasOnly([data.requesterId, data.addresseeId])
+        && data.users.toSet().size() == 2
+        && data.status is string && data.status.size() >= 1 && data.status.size() <= 16
+        && data.status in ['pending', 'accepted']
+        && data.profiles is map
+        && data.profiles.keys().hasAll([data.requesterId, data.addresseeId])
+        && data.profiles.keys().hasOnly([data.requesterId, data.addresseeId])
+        && isValidFriendProfile(data.profiles[data.requesterId])
+        && isValidFriendProfile(data.profiles[data.addresseeId])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isPlayingMatchForUserAfterWrite(matchId) {
       let matchData = getAfter(/databases/$(database)/documents/matches/$(matchId)).data;
-      return matchData.status == 'playing' && matchData.ownerId == request.auth.uid;
+      return matchData.status == 'playing' && isMatchParticipantData(matchData, request.auth.uid);
     }
 
     function isValidCancelQuotaUpdate(previous, next) {
@@ -377,7 +765,7 @@ service cloud.firestore {
         || (
           changed.hasOnly(['activeMatchId', 'updatedAt'])
           && before.activeMatchId == null && isValidId(after.activeMatchId)
-          && isPlayingMatchOwnedAfterWrite(after.activeMatchId)
+          && isPlayingMatchForUserAfterWrite(after.activeMatchId)
         )
         || (
           changed.hasOnly(['activeMatchId', 'stats', 'updatedAt'])
@@ -396,8 +784,15 @@ service cloud.firestore {
       let state = result.gameState;
       let account = /databases/$(database)/documents/users/$(userId);
       return state.phase == 'summary' && result.seats.size() > 1 && (
-        (result.game == 'daifugo' && result.seats[state.finishOrder[0]].id == userId)
-        || (result.game == 'doudizhu' && state.landlordIndex >= 0 && state.winnerIndex != null
+        (result.game == 'daifugo'
+          && state.finishOrder.size() > 0
+          && state.finishOrder[0] is int
+          && state.finishOrder[0] >= 0 && state.finishOrder[0] < result.seats.size()
+          && result.seats[state.finishOrder[0]].id == userId)
+        || (result.game == 'doudizhu'
+          && result.seats.size() == 3
+          && (result.seats[0].id == userId || result.seats[1].id == userId || result.seats[2].id == userId)
+          && state.landlordIndex >= 0 && state.landlordIndex < 3 && state.winnerIndex != null
           && ((state.winnerIndex == state.landlordIndex) == (result.seats[state.landlordIndex].id == userId)))
         || (result.game == 'yacht'
           && getAfter(account).data.stats.yacht.wins == get(account).data.stats.yacht.wins + 1)
@@ -405,11 +800,14 @@ service cloud.firestore {
     }
 
     function hasNewAvatarWin(userId, entry) {
+      let userPath = /databases/$(database)/documents/users/$(userId);
       let matchPath = /databases/$(database)/documents/matches/$(entry.matchId);
       let afterMatch = getAfter(matchPath).data;
       let history = getAfter(/databases/$(database)/documents/users/$(userId)/history/$(entry.recordId)).data;
-      return get(matchPath).data.status == 'playing'
-        && afterMatch.ownerId == userId && afterMatch.status == 'finished' && afterMatch.endReason == 'completed'
+      return get(userPath).data.activeMatchId == entry.matchId
+        && getAfter(userPath).data.activeMatchId == null
+        && isMatchParticipantData(afterMatch, userId)
+        && afterMatch.status == 'finished' && afterMatch.endReason == 'completed'
         && history.ownerId == userId && history.matchId == entry.matchId
         && history.result == 'win' && history.createdAt == request.time
         && avatarPointsMatchWinner(afterMatch, userId);
@@ -461,17 +859,44 @@ service cloud.firestore {
           && isValidHistoryRecord(incoming(), userId)
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/users/$(userId))
-          && get(/databases/$(database)/documents/matches/$(incoming().matchId)).data.ownerId == request.auth.uid;
+          && isMatchParticipantData(get(/databases/$(database)/documents/matches/$(incoming().matchId)).data, request.auth.uid);
         allow update: if false;
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(recordId);
       }
     }
 
     match /matches/{matchId} {
-      allow get: if isVerifiedUser() && isValidId(matchId) && existing().ownerId == request.auth.uid;
+      allow get: if isVerifiedUser() && isValidId(matchId) && resource != null
+        && (isMatchParticipantData(existing(), request.auth.uid) || isRoomSpectator(existing(), request.auth.uid));
       allow list: if false;
       allow create: if isVerifiedUser() && isValidId(matchId) && isValidNewMatch(matchId);
       allow update: if isVerifiedUser() && isValidId(matchId) && isValidMatchUpdate(matchId);
+      allow delete: if false;
+    }
+
+    match /rooms/{roomId} {
+      allow get: if isVerifiedUser() && isValidId(roomId)
+        && (resource == null || existing().isPublic == true || isRoomMemberData(existing(), request.auth.uid));
+      allow list: if isVerifiedUser() && resource.data.isPublic == true;
+      allow create: if isVerifiedUser() && isValidId(roomId) && isValidRoomCreate(roomId);
+      allow update: if isVerifiedUser() && isValidId(roomId) && isValidRoomUpdate(roomId);
+      allow delete: if isVerifiedUser() && isValidId(roomId) && (isValidRoomDelete() || isAdmin());
+
+      match /messages/{messageId} {
+        allow get: if isVerifiedUser() && isValidId(roomId) && isValidId(messageId) && isRoomMember(roomId);
+        allow list: if isVerifiedUser() && isValidId(roomId) && isRoomMember(roomId);
+        allow create: if isVerifiedUser() && isValidId(roomId) && isValidId(messageId)
+          && isRoomMember(roomId) && isValidRoomMessage(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+
+    match /lobbyMessages/{messageId} {
+      allow get: if isVerifiedUser() && isValidId(messageId) && existing().channel == 'lobby';
+      allow list: if isVerifiedUser() && resource.data.channel == 'lobby';
+      allow create: if isVerifiedUser() && isValidId(messageId) && isValidLobbyMessage(incoming());
+      allow update: if false;
       allow delete: if false;
     }
 
@@ -495,7 +920,37 @@ service cloud.firestore {
         && (!incoming().diff(existing()).affectedKeys().hasAny(['avatarStyle'])
           || (isValidAvatarStyle(incoming().avatarStyle)
             && getAfter(/databases/$(database)/documents/users/$(userId)).data.get('avatarStyle', null) == incoming().avatarStyle));
-      allow delete: if false;
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    match /friendships/{friendshipId} {
+      allow get: if isVerifiedUser() && isValidId(friendshipId)
+        && (resource == null || request.auth.uid in existing().users);
+      allow list: if isVerifiedUser() && request.auth.uid in resource.data.users;
+      allow create: if isVerifiedUser()
+        && isValidId(friendshipId)
+        && isValidFriendship(incoming(), friendshipId)
+        && incoming().requesterId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/leaderboard/$(incoming().addresseeId));
+      allow update: if isVerifiedUser()
+        && isValidId(friendshipId)
+        && isValidFriendship(incoming(), friendshipId)
+        && request.auth.uid in existing().users
+        && incoming().users == existing().users
+        && incoming().requesterId == existing().requesterId
+        && incoming().addresseeId == existing().addresseeId
+        && incoming().profiles == existing().profiles
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'pending'
+        && incoming().status == 'accepted'
+        && existing().addresseeId == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(friendshipId)
+        && request.auth.uid in existing().users;
     }
   }
 }

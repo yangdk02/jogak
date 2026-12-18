@@ -1,9 +1,8 @@
 import { OverflowText } from './OverflowText';
 import { useMemo, useState } from 'react';
-import { BotSpeed, GAME_META, GAME_TYPES, GameRoom, GameType, UserProfile } from '../types/game';
+import { GAME_META, GAME_TYPES, GameRoom, GameType, UserProfile } from '../types/game';
 import { sound } from '../utils/sound';
 import { GameBanner, GameIcon, PixelIcon } from './PixelArt';
-import { BotSpeedSelect } from './BotSpeedSelect';
 
 export interface ActiveMatchBannerInfo {
   code: string;
@@ -17,14 +16,13 @@ interface LobbyViewProps {
   showGameCatalog: boolean;
   rooms: GameRoom[];
   profile: UserProfile;
-  defaultBotSpeed: BotSpeed;
   activeMatchBanner?: ActiveMatchBannerInfo | null;
   onResumeActiveMatch?: () => void;
   onOpenActiveMatchExit?: () => void;
   onSelectGame: (game: GameType) => void;
   onOpenGameCatalog: () => void;
   onOpenCreateRoom: (defaultGame?: GameType) => void;
-  onQuickPlay: (game: GameType, solo: boolean, botSpeed: BotSpeed) => void;
+  onQuickPlay: (game: GameType, solo: boolean) => void;
   onJoinRoom: (room: GameRoom, asSpectator: boolean) => void;
   onOpenRules: (game: GameType) => void;
 }
@@ -41,7 +39,6 @@ export function LobbyView({
   showGameCatalog,
   rooms,
   profile,
-  defaultBotSpeed,
   activeMatchBanner = null,
   onResumeActiveMatch,
   onOpenActiveMatchExit,
@@ -54,8 +51,6 @@ export function LobbyView({
 }: LobbyViewProps) {
   const [filter, setFilter] = useState<RoomFilter>('all');
   const [query, setQuery] = useState('');
-  const [selectedBotSpeed, setSelectedBotSpeed] = useState<BotSpeed | null>(null);
-  const botSpeed = selectedBotSpeed ?? defaultBotSpeed;
   const isLocked = Boolean(activeMatchBanner);
 
   const filteredRooms = useMemo(() => {
@@ -240,11 +235,10 @@ export function LobbyView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <BotSpeedSelect value={botSpeed} onChange={setSelectedBotSpeed} />
                 <button
                   type="button"
                   disabled={isLocked}
-                  onClick={() => onQuickPlay(focusedGame, false, botSpeed)}
+                  onClick={() => onQuickPlay(focusedGame, false)}
                   className="px-btn-gold h-10 px-4 text-xs whitespace-nowrap"
                 >
                   봇과 바로 시작
@@ -253,7 +247,7 @@ export function LobbyView({
                   <button
                     type="button"
                     disabled={isLocked}
-                    onClick={() => onQuickPlay('yacht', true, botSpeed)}
+                    onClick={() => onQuickPlay('yacht', true)}
                     className="px-btn-primary h-10 px-4 text-xs font-bold whitespace-nowrap"
                   >
                     솔로 최고점 도전
@@ -357,7 +351,11 @@ export function LobbyView({
         <div className="flex-1 overflow-auto px-scroll bg-white">
           {filteredRooms.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 px-4 text-center gap-3">
-              <p className="text-sm text-[#4A6E91]">조건에 맞는 방이 없습니다.</p>
+              <p className="text-sm text-[#4A6E91]">
+                {rooms.length === 0
+                  ? '현재 열린 방이 없습니다. 새 방을 만들어 친구를 초대해 보세요.'
+                  : '조건에 맞는 방이 없습니다.'}
+              </p>
               <button
                 type="button"
                 disabled={isLocked}
@@ -382,7 +380,8 @@ export function LobbyView({
               <tbody className="divide-y divide-[#D7E9FA]">
                 {filteredRooms.map((room) => {
                   const isFull = room.seats.length >= room.maxPlayers;
-                  const canJoin = room.status === 'waiting' && !isFull;
+                  const isAlreadySeated = room.seats.some((s) => s.isMe);
+                  const canJoin = (room.status === 'waiting' && !isFull) || isAlreadySeated;
                   const host = room.seats.find((s) => s.isHost)?.nickname ?? '-';
                   return (
                     <tr key={room.id} className="hover:bg-[#F1F8FF]">
@@ -391,7 +390,7 @@ export function LobbyView({
                       </td>
                       <td className="py-2.5 px-2 min-w-0">
                         <div className="flex items-center gap-1.5 min-w-0">
-                          {room.password && <PixelIcon name="lock" className="w-3.5 h-3.5" />}
+                          {(room.isPrivate || room.password) && <PixelIcon name="lock" className="w-3.5 h-3.5" />}
                           <OverflowText className="font-bold text-[#163656]">{room.title}</OverflowText>
                         </div>
                         <div className="text-[12px] text-[#587B9D] mt-0.5 tabular-nums">
