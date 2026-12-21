@@ -30,6 +30,34 @@ const HAT_LAYOUT: Record<AvatarSeason, { w: number; dx: number; dy: number }> = 
   winter: { w: 53, dx: 0, dy: -38 },
 };
 
+// Native-resolution cutouts let the original ears sit in front of the hat fabric.
+const EAR_CUTOUTS: Partial<Record<AvatarId, ReadonlyArray<readonly [number, number]>>> = {
+  cat: [[29, 35], [49, 43], [51, 49], [47, 53], [42, 61], [30, 61]],
+  dog: [[22, 42], [43, 41], [45, 47], [43, 60], [42, 78], [22, 79]],
+  rabbit: [[27, 25], [49, 25], [54, 35], [55, 51], [50, 57], [41, 58], [39, 48], [27, 48]],
+  bear: [[25, 33], [48, 33], [50, 40], [45, 47], [41, 56], [37, 60], [24, 56]],
+  fox: [[29, 24], [44, 32], [52, 43], [53, 47], [47, 53], [39, 60], [32, 60]],
+};
+
+function drawEarsOverHat(ctx: CanvasRenderingContext2D, base: HTMLImageElement, avatar: AvatarId) {
+  const outline = EAR_CUTOUTS[avatar];
+  if (!outline) return;
+
+  ctx.save();
+  ctx.beginPath();
+  for (const mirror of [false, true]) {
+    outline.forEach(([x, y], index) => {
+      const px = mirror ? SCENE_W - x : x;
+      if (index === 0) ctx.moveTo(px, y);
+      else ctx.lineTo(px, y);
+    });
+    ctx.closePath();
+  }
+  ctx.clip();
+  ctx.drawImage(base, 0, 0);
+  ctx.restore();
+}
+
 const PROP_LAYOUT: Record<AvatarSeason, { w: number; h: number; x: number; y: number; glow?: string }> = {
   spring: { w: 36, h: 26, x: 75, y: 102 },
   summer: { w: 25, h: 40, x: 81, y: 99, glow: '#ffd76a' },
@@ -381,6 +409,7 @@ function drawScene(
       const hx = Math.round(60 - ht.w / 2 + ht.dx);
       const hy = Math.round(sp.hatY + ht.dy);
       ctx.drawImage(hatImg, hx, hy);
+      if (baseImg) drawEarsOverHat(ctx, baseImg, avatar);
     }
   }
 

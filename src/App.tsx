@@ -938,10 +938,10 @@ export default function App() {
   const persistedSeats = useMemo(
     () => storedSeats && uid
       ? hydrateSeats(storedSeats, uid).map((seat) =>
-          seat.isMe ? { ...seat, avatar: profile.avatar, avatarStyle: profile.avatarStyle } : seat
+          seat.isMe ? { ...seat, nickname: profile.nickname, avatar: profile.avatar, avatarStyle: profile.avatarStyle } : seat
         )
       : [],
-    [storedSeats, uid, profile.avatar, profile.avatarStyle]
+    [storedSeats, uid, profile.nickname, profile.avatar, profile.avatarStyle]
   );
 
   const displayedRoom: GameRoom | null = useMemo(() => {
@@ -2199,15 +2199,12 @@ export default function App() {
     async (nickname: string, avatar: AvatarId, bio: string, avatarStyle: AvatarStyle) => {
       if (!uid) return false;
       try {
-        await updateUserProfile(uid, nickname, avatar, bio, avatarStyle);
-        if (activeRoomIdRef.current) {
-          void syncProfileInRoom(activeRoomIdRef.current, {
-            id: uid,
-            nickname,
-            avatar,
-            avatarStyle,
-          });
-        }
+        const saved = await updateUserProfile(uid, nickname, avatar, bio, avatarStyle);
+        setProfile((current) => ({ ...current, ...saved }));
+        setRemoteLeaderboard((entries) => entries.map((entry) => entry.id === uid ? {
+          ...entry, nickname: saved.nickname, avatar: saved.avatar, avatarStyle: saved.avatarStyle,
+        } : entry));
+        if (activeRoomIdRef.current) await syncProfileInRoom(activeRoomIdRef.current, { id: uid, ...saved });
         sound.play('score');
         showToast('프로필이 계정에 저장되었습니다.');
         return true;
@@ -2246,7 +2243,7 @@ export default function App() {
   const handleCleanupDummyData = useCallback(async () => {
     if (!uid || !isAdmin) return;
     try {
-      const deleted = await deleteDummyLeaderboardEntries(uid, ['이혜지', '양다경', 'euny kim']);
+      const deleted = await deleteDummyLeaderboardEntries(uid);
       const fresh = await fetchLeaderboard();
       setRemoteLeaderboard(fresh);
       sound.play('clear');

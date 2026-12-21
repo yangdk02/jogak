@@ -1,13 +1,17 @@
 import { User } from 'firebase/auth';
+import { FirebaseError } from 'firebase/app';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   query,
   runTransaction,
   serverTimestamp,
+  startAfter,
   Timestamp,
   updateDoc,
   where,
@@ -28,6 +32,7 @@ import {
   MatchRecord,
   PlayerStats,
   RoomSeat,
+  UserProfile,
   UserSettings,
 } from '../types/game';
 import {
@@ -201,30 +206,37 @@ export async function updateUserProfile(
   avatar: AvatarId,
   bio: string,
   avatarStyle: AvatarStyle
-): Promise<void> {
-  const cleanNick = sanitizeNickname(nickname);
-  const cleanAvatar = sanitizeAvatar(avatar);
-  const cleanBio = sanitizeBio(bio);
-  const style = sanitizeAvatarStyle(avatarStyle);
+): Promise<Pick<UserProfile, 'nickname' | 'avatar' | 'bio' | 'avatarStyle'>> {
+  const profile = {
+    nickname: sanitizeNickname(nickname),
+    avatar: sanitizeAvatar(avatar),
+    bio: sanitizeBio(bio),
+    avatarStyle: sanitizeAvatarStyle(avatarStyle),
+  };
   const userRef = doc(db, 'users', uid);
   const lbRef = doc(db, 'leaderboard', uid);
 
   try {
-    const batch = writeBatch(db);
-    batch.update(userRef, {
-      nickname: cleanNick,
-      avatar: cleanAvatar,
-      bio: cleanBio,
-      avatarStyle: style,
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const account = await tx.get(userRef);
+      const leaderboard = await tx.get(lbRef);
+      if (!account.exists()) throw new Error('User profile document does not exist.');
+      const rankingProfile = {
+        nickname: profile.nickname,
+        avatar: profile.avatar,
+        avatarStyle: profile.avatarStyle,
+        updatedAt: serverTimestamp(),
+      };
+      tx.update(userRef, { ...profile, updatedAt: serverTimestamp() });
+      if (leaderboard.exists()) tx.update(lbRef, rankingProfile);
+      else tx.set(lbRef, {
+        uid,
+        ...rankingProfile,
+        stats: sanitizeStats((account.data() as UserAccountDoc).stats),
+        isPublic: true,
+      });
     });
-    batch.update(lbRef, {
-      nickname: cleanNick,
-      avatar: cleanAvatar,
-      avatarStyle: style,
-      updatedAt: serverTimestamp(),
-    });
-    await batch.commit();
+    return profile;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
   }
@@ -954,24 +966,42 @@ export async function resetUserStatsAndHistory(uid: string): Promise<void> {
   }
 }
 
-export async function deleteDummyLeaderboardEntries(
-  adminUid: string,
-  allowedNicknames: string[]
-): Promise<number> {
-  const allowed = new Set(allowedNicknames.map((n) => n.trim().toLowerCase()));
+async function isMissingAccount(uid: string): Promise<boolean> {
   try {
-    const q = query(collection(db, 'leaderboard'), where('isPublic', '==', true), limit(100));
-    const snap = await getDocs(q);
-    const toDelete = snap.docs.filter((d) => {
-      if (d.id === adminUid) return false;
-      const nick = String(d.data().nickname ?? '').trim().toLowerCase();
-      return !allowed.has(nick);
-    });
-    if (toDelete.length === 0) return 0;
-    const batch = writeBatch(db);
-    toDelete.forEach((d) => batch.delete(d.ref));
-    await batch.commit();
-    return toDelete.length;
+    return !(await getDocFromServer(doc(db, 'users', uid))).exists();
+  } catch (error) {
+    // Administrators can check for a missing account without reading registered profiles.
+    if (error instanceof FirebaseError && error.code === 'permission-denied') return false;
+    throw error;
+  }
+}
+
+export async function deleteDummyLeaderboardEntries(adminUid: string): Promise<number> {
+  const publicEntries = query(collection(db, 'leaderboard'), where('isPublic', '==', true));
+  const pageSize = 25;
+  try {
+    let deleted = 0;
+    let page = await getDocs(query(publicEntries, limit(pageSize)));
+    while (!page.empty) {
+      const outcomes = await Promise.all(page.docs.map(async (entry) => {
+        if (entry.id === adminUid || !(await isMissingAccount(entry.id))) return 0;
+        const linkedUid = entry.data().uid;
+        if (typeof linkedUid === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(linkedUid)
+          && linkedUid !== entry.id && !(await isMissingAccount(linkedUid))) return 0;
+        try {
+          await deleteDoc(entry.ref);
+          return 1;
+        } catch (error) {
+          // The delete rule also checks for accounts created while cleanup is running.
+          if (error instanceof FirebaseError && error.code === 'permission-denied') return 0;
+          throw error;
+        }
+      }));
+      deleted += outcomes.reduce<number>((sum, outcome) => sum + outcome, 0);
+      if (page.size < pageSize) break;
+      page = await getDocs(query(publicEntries, startAfter(page.docs[page.size - 1]), limit(pageSize)));
+    }
+    return deleted;
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, 'leaderboard');
   }

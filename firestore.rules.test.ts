@@ -472,5 +472,20 @@ export async function runDirtyDozenSuite() {
   await assertSucceeds(updateDoc(roomRefBob, { botSpeed: 'fast', updatedAt: serverTimestamp() }));
   await assertSucceeds(deleteDoc(roomRefBob));
 
+  // Cleanup can remove dummy rows while keeping real accounts and legacy aliases.
+  const admin = testEnv.authenticatedContext('admin', { email: 'yangdk02@gmail.com', email_verified: true }).firestore();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const seed = context.firestore();
+    const ranking = { nickname: '하늘조각', avatar: 'cat', stats: validStats, isPublic: true, updatedAt: serverTimestamp() };
+    await setDoc(doc(seed, 'leaderboard', 'fixture-dummy'), { ...ranking, uid: 'fixture-dummy' });
+    await setDoc(doc(seed, 'leaderboard', 'fixture-alias'), { ...ranking, uid: 'bob' });
+  });
+  await assertFails(getDoc(doc(admin, 'users', 'alice')));
+  await assertSucceeds(getDoc(doc(admin, 'users', 'fixture-dummy')));
+  await assertFails(deleteDoc(doc(admin, 'leaderboard', 'alice')));
+  await assertFails(deleteDoc(doc(admin, 'leaderboard', 'fixture-alias')));
+  await assertFails(deleteDoc(doc(bob, 'leaderboard', 'fixture-dummy')));
+  await assertSucceeds(deleteDoc(doc(admin, 'leaderboard', 'fixture-dummy')));
+
   await testEnv.cleanup();
 }

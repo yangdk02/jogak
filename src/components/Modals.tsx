@@ -1,5 +1,5 @@
 import { OverflowText } from './OverflowText';
-import { FormEvent, ReactNode, useState } from 'react';
+import { FormEvent, ReactNode, useId, useState } from 'react';
 import { AVATAR_LIST } from '../data/seed';
 import { AvatarItemId, AvatarStyle, AvatarWallet, sanitizeAvatarStyle } from '../types/avatar';
 import {
@@ -35,11 +35,13 @@ function PixelModal({
   title,
   onClose,
   children,
+  footer,
   widthClass = 'max-w-md',
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  footer?: ReactNode;
   widthClass?: string;
 }) {
   return (
@@ -68,6 +70,7 @@ function PixelModal({
           </button>
         </header>
         <div className="p-4 overflow-y-auto px-scroll bg-[#F4FAFF]">{children}</div>
+        {footer && <footer className="shrink-0 border-t-2 border-[#B9D7F2] bg-[#E9F4FE] px-4 py-2.5">{footer}</footer>}
       </div>
     </div>
   );
@@ -397,6 +400,7 @@ export function ProfileModal({
   onSignOut?: () => void;
   onClose: () => void;
 }) {
+  const formId = useId();
   const [nickname, setNickname] = useState(profile.nickname);
   const [avatar, setAvatar] = useState<AvatarId>(profile.avatar);
   const [bio, setBio] = useState(profile.bio);
@@ -408,7 +412,7 @@ export function ProfileModal({
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    if (savingProfile) return;
+    if (savingProfile || cleaningDummy) return;
     const clean = nickname.trim().slice(0, 12) || profile.nickname;
     setSavingProfile(true);
     try {
@@ -430,7 +434,18 @@ export function ProfileModal({
   };
 
   return (
-    <PixelModal title="내 프로필 및 전적" onClose={() => { if (!savingProfile && !cleaningDummy) onClose(); }} widthClass="max-w-2xl">
+    <PixelModal
+      title="내 프로필 및 전적"
+      onClose={() => { if (!savingProfile && !cleaningDummy) onClose(); }}
+      widthClass="max-w-2xl"
+      footer={(
+        <div className="flex justify-end">
+          <button type="submit" form={formId} disabled={savingProfile || cleaningDummy} className="px-btn-primary h-9 px-4 text-xs font-bold">
+            {savingProfile ? '저장 중…' : '프로필 저장'}
+          </button>
+        </div>
+      )}
+    >
       <div className="space-y-4 text-xs">
         {accountEmail && onSignOut && (
           <div className="px-panel px-3 py-2.5 space-y-2">
@@ -445,6 +460,7 @@ export function ProfileModal({
               </div>
               <button
                 type="button"
+                disabled={savingProfile || cleaningDummy}
                 onClick={() => {
                   sound.play('click');
                   onSignOut();
@@ -455,31 +471,28 @@ export function ProfileModal({
               </button>
             </div>
             {isAdmin && onCleanupDummyData && (
-              <div className="pt-2 border-t border-[#D1E5F8] flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[12px] text-[#456B91]">
-                  이혜지 · 양다경 · euny kim 제외 더미 기록 삭제
-                </span>
+              <div className="pt-2 border-t border-[#D1E5F8] flex flex-wrap items-center justify-end gap-2">
                 {!confirmCleanup ? (
                   <button
                     type="button"
+                    disabled={savingProfile}
                     onClick={() => {
                       sound.play('click');
                       setConfirmCleanup(true);
                     }}
                     className="px-btn h-7 px-2.5 text-[12px] font-bold whitespace-nowrap shrink-0"
                   >
-                    더미 데이터 정리
+                    실사용자 제외 더미 데이터 정리
                   </button>
                 ) : (
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="text-[#991B1B] font-bold text-[12px]">삭제할까요?</span>
                     <button
                       type="button"
                       disabled={cleaningDummy}
                       onClick={() => void handleCleanup()}
                       className="px-btn-danger h-7 px-2.5 text-[12px] font-bold"
                     >
-                      {cleaningDummy ? '정리 중...' : '확인'}
+                      {cleaningDummy ? '정리 중…' : '정리 확인'}
                     </button>
                     <button
                       type="button"
@@ -495,78 +508,74 @@ export function ProfileModal({
             )}
           </div>
         )}
-        <form onSubmit={handleSave} className="px-panel-soft p-3.5 space-y-3">
-          <div className="flex flex-wrap items-start gap-3">
-            <PixelAvatar avatar={avatar} className="w-16 h-16" />
-            <div className="flex-1 min-w-[200px] space-y-2">
-              <div>
-                <label htmlFor="prof-nick" className="block font-bold text-[#1D3E60] mb-1">
-                  닉네임
-                </label>
-                <input
-                  id="prof-nick"
-                  type="text"
-                  maxLength={12}
-                  value={nickname}
-                  onChange={(e) => setNickname(e.target.value)}
-                  className="px-input w-full h-9 px-2.5 text-xs"
-                />
-              </div>
-              <div>
-                <label htmlFor="prof-bio" className="block font-bold text-[#1D3E60] mb-1">
-                  한 줄 소개
-                </label>
-                <input
-                  id="prof-bio"
-                  type="text"
-                  maxLength={60}
-                  value={bio}
-                  onChange={(e) => setBio(e.target.value)}
-                  className="px-input w-full h-9 px-2.5 text-xs"
-                />
+        <form id={formId} onSubmit={handleSave}>
+          <fieldset disabled={savingProfile} className="px-panel-soft min-w-0 p-3.5 space-y-3">
+            <div className="flex flex-wrap items-start gap-3">
+              <PixelAvatar avatar={avatar} className="w-16 h-16" />
+              <div className="flex-1 min-w-[200px] space-y-2">
+                <div>
+                  <label htmlFor="prof-nick" className="block font-bold text-[#1D3E60] mb-1">
+                    닉네임
+                  </label>
+                  <input
+                    id="prof-nick"
+                    type="text"
+                    maxLength={12}
+                    value={nickname}
+                    onChange={(e) => setNickname(e.target.value)}
+                    className="px-input w-full h-9 px-2.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="prof-bio" className="block font-bold text-[#1D3E60] mb-1">
+                    한 줄 소개
+                  </label>
+                  <input
+                    id="prof-bio"
+                    type="text"
+                    maxLength={60}
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                    className="px-input w-full h-9 px-2.5 text-xs"
+                  />
+                </div>
               </div>
             </div>
-          </div>
 
-          <div>
-            <p className="font-bold text-[#1D3E60] mb-1.5">프로필 아이콘</p>
-            <div className="grid grid-cols-6 gap-2">
-              {AVATAR_LIST.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    sound.play('click');
-                    setAvatar(item.id);
-                  }}
-                  aria-label={item.label}
-                  aria-pressed={avatar === item.id}
-                  className={`p-1 flex items-center justify-center border-2 ${
-                    avatar === item.id
-                      ? 'border-[#1D4ED8] bg-[#DBEAFE]'
-                      : 'border-[#9BC0E2] bg-white hover:bg-[#EFF7FF]'
-                  }`}
-                >
-                  <PixelAvatar avatar={item.id} className="w-9 h-9" />
-                </button>
-              ))}
+            <div>
+              <p className="font-bold text-[#1D3E60] mb-1.5">프로필 아이콘</p>
+              <div className="grid grid-cols-6 gap-2">
+                {AVATAR_LIST.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      sound.play('click');
+                      setAvatar(item.id);
+                    }}
+                    aria-label={item.label}
+                    aria-pressed={avatar === item.id}
+                    className={`p-1 flex items-center justify-center border-2 ${
+                      avatar === item.id
+                        ? 'border-[#1D4ED8] bg-[#DBEAFE]'
+                        : 'border-[#9BC0E2] bg-white hover:bg-[#EFF7FF]'
+                    }`}
+                  >
+                    <PixelAvatar avatar={item.id} className="w-9 h-9" />
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
 
-          <AvatarWardrobe
-            avatar={avatar}
-            style={avatarStyle}
-            wallet={avatarWallet}
-            isAdmin={isAdmin}
-            onChange={setAvatarStyle}
-            onPurchase={onPurchaseAvatarItem}
-          />
-
-          <div className="flex justify-end">
-            <button type="submit" disabled={savingProfile} className="px-btn-primary h-9 px-4 font-bold">
-              {savingProfile ? '저장 중…' : '프로필 저장'}
-            </button>
-          </div>
+            <AvatarWardrobe
+              avatar={avatar}
+              style={avatarStyle}
+              wallet={avatarWallet}
+              isAdmin={isAdmin}
+              onChange={setAvatarStyle}
+              onPurchase={onPurchaseAvatarItem}
+            />
+          </fieldset>
         </form>
 
         <div>

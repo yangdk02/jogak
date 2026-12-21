@@ -923,7 +923,7 @@ service cloud.firestore {
     // --- Collection Rules ---
 
     match /users/{userId} {
-      allow get: if isOwner(userId) && isValidId(userId);
+      allow get: if isValidId(userId) && (isOwner(userId) || (isAdmin() && resource == null));
       allow list: if false;
       allow create: if isOwner(userId)
         && isValidId(userId)
@@ -1012,7 +1012,12 @@ service cloud.firestore {
         && (!incoming().diff(existing()).affectedKeys().hasAny(['avatarStyle'])
           || (isValidAvatarStyle(incoming().avatarStyle)
             && getAfter(/databases/$(database)/documents/users/$(userId)).data.get('avatarStyle', null) == incoming().avatarStyle));
-      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid
+        && !exists(/databases/$(database)/documents/users/$(userId))
+        && (
+          !isValidId(existing().get('uid', null)) || existing().uid == userId
+          || !exists(/databases/$(database)/documents/users/$(existing().uid))
+        );
     }
 
     match /friendships/{friendshipId} {
