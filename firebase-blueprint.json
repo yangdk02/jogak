@@ -42,7 +42,7 @@
         },
         "stats": {
           "type": "object",
-          "description": "Per-game aggregated statistics for daifugo, doudizhu, and yacht."
+          "description": "Per-game aggregated statistics for daifugo, doudizhu, yacht, and optional onecard."
         },
         "createdAt": {
           "type": "string",
@@ -78,7 +78,7 @@
         },
         "game": {
           "type": "string",
-          "enum": ["daifugo", "doudizhu", "yacht"],
+          "enum": ["daifugo", "doudizhu", "yacht", "onecard"],
           "description": "Game type."
         },
         "result": {
@@ -145,7 +145,7 @@
         },
         "game": {
           "type": "string",
-          "enum": ["daifugo", "doudizhu", "yacht"],
+          "enum": ["daifugo", "doudizhu", "yacht", "onecard"],
           "description": "Game type."
         },
         "maxPlayers": {
@@ -308,7 +308,7 @@
         },
         "game": {
           "type": "string",
-          "enum": ["daifugo", "doudizhu", "yacht"],
+          "enum": ["daifugo", "doudizhu", "yacht", "onecard"],
           "description": "Selected board game type."
         },
         "maxPlayers": {

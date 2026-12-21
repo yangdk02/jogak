@@ -46,7 +46,7 @@ service cloud.firestore {
 
     function isValidGame(game) {
       return game is string && game.size() >= 1 && game.size() <= 16
-        && game in ['daifugo', 'doudizhu', 'yacht'];
+        && game in ['daifugo', 'doudizhu', 'yacht', 'onecard'];
     }
 
     function isValidBotSpeed(speed) {
@@ -100,13 +100,24 @@ service cloud.firestore {
         && isNonNegInt(y.yachtCount, 1000000);
     }
 
+    function isValidOneCardStats(o) {
+      return o is map
+        && o.keys().hasAll(['games', 'wins', 'bankrupted', 'oneCardCalls'])
+        && o.keys().hasOnly(['games', 'wins', 'bankrupted', 'oneCardCalls'])
+        && isNonNegInt(o.games, 1000000)
+        && isNonNegInt(o.wins, 1000000)
+        && isNonNegInt(o.bankrupted, 1000000)
+        && isNonNegInt(o.oneCardCalls, 1000000);
+    }
+
     function isValidStats(st) {
       return st is map
         && st.keys().hasAll(['daifugo', 'doudizhu', 'yacht'])
-        && st.keys().hasOnly(['daifugo', 'doudizhu', 'yacht'])
+        && st.keys().hasOnly(['daifugo', 'doudizhu', 'yacht', 'onecard'])
         && isValidDaifugoStats(st.daifugo)
         && isValidDoudizhuStats(st.doudizhu)
-        && isValidYachtStats(st.yacht);
+        && isValidYachtStats(st.yacht)
+        && (!st.keys().hasAny(['onecard']) || isValidOneCardStats(st.onecard));
     }
 
     function isValidUserAccount(data, userId) {
@@ -139,15 +150,10 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    function isAvatarSeason(season) {
-      return season == null || season in ['spring', 'summer', 'autumn', 'winter'];
-    }
-
     function isValidAvatarStyle(style) {
       return style is map && style.size() == 5
         && style.keys().hasOnly(['background', 'outfit', 'hat', 'prop', 'effect'])
-        && isAvatarSeason(style.background) && isAvatarSeason(style.outfit)
-        && isAvatarSeason(style.hat) && isAvatarSeason(style.prop) && isAvatarSeason(style.effect);
+        && style.values().hasOnly([null, 'spring', 'summer', 'autumn', 'winter']);
     }
 
     function canEquipFrom(owned, style, previous) {
@@ -330,11 +336,49 @@ service cloud.firestore {
         && (gs.lastPick == null || (gs.lastPick is map && gs.lastPick.size() <= 4));
     }
 
+    function isValidOneCardState(gs) {
+      let keys = gs.keys();
+      let hands = gs.hands;
+      return gs.size() == 23
+        && keys.hasOnly([
+          'gameId', 'phase', 'direction', 'turnIndex', 'currentSuit', 'suitChangedBySeven',
+          'topCard', 'deck', 'discardPile', 'attackStack', 'attackTier', 'lastAttackWasJoker',
+          'freePlayAfterJoker', 'pendingSuitSelect', 'pendingKFollowUp', 'hands',
+          'saidOneCard', 'oneCardWindowIndex', 'bankrupt', 'lastAction',
+          'winnerIndex', 'finishReason', 'oneCardCallsByMe'
+        ])
+        && gs.gameId is int && gs.gameId >= 0 && gs.gameId <= 10000
+        && gs.phase in ['playing', 'summary']
+        && gs.direction in [1, -1]
+        && gs.turnIndex is int && gs.turnIndex >= 0 && gs.turnIndex <= 5
+        && gs.currentSuit in ['S', 'D', 'H', 'C']
+        && gs.suitChangedBySeven is bool
+        && gs.topCard is map && gs.topCard.size() <= 4
+        && gs.deck is list && gs.deck.size() <= 54
+        && gs.discardPile is list && gs.discardPile.size() <= 54
+        && gs.attackStack is int && gs.attackStack >= 0 && gs.attackStack <= 54
+        && gs.attackTier is int && gs.attackTier >= 0 && gs.attackTier <= 5
+        && gs.lastAttackWasJoker is bool
+        && gs.freePlayAfterJoker is bool
+        && gs.pendingSuitSelect is bool
+        && gs.pendingKFollowUp is bool
+        && hands is map && hands.size() >= 2 && hands.keys().hasOnly(['0', '1', '2', '3', '4', '5'])
+        && gs.saidOneCard is list && gs.saidOneCard.size() >= 2 && gs.saidOneCard.size() <= 6
+        && (gs.oneCardWindowIndex == null || (gs.oneCardWindowIndex is int && gs.oneCardWindowIndex >= 0 && gs.oneCardWindowIndex <= 5))
+        && gs.bankrupt is list && gs.bankrupt.size() >= 2 && gs.bankrupt.size() <= 6
+        && gs.lastAction is list && gs.lastAction.size() >= 2 && gs.lastAction.size() <= 6
+        && (gs.winnerIndex == null || (gs.winnerIndex is int && gs.winnerIndex >= 0 && gs.winnerIndex <= 5))
+        && (gs.finishReason == null || gs.finishReason in ['empty', 'last_standing', 'deck_empty'])
+        && gs.oneCardCallsByMe is int && gs.oneCardCallsByMe >= 0 && gs.oneCardCallsByMe <= 50;
+    }
+
     function isValidGameState(game, gs) {
       // Select one validator to stay within Firestore's expression limit.
       return gs is map && (game == 'yacht' ? isValidYachtState(gs)
         : game == 'daifugo' ? isValidDaifugoState(gs)
-        : game == 'doudizhu' && isValidDoudizhuState(gs));
+        : game == 'doudizhu' ? isValidDoudizhuState(gs)
+        : game == 'onecard' ? isValidOneCardState(gs)
+        : false);
     }
 
     function isValidControllerId(controllerId) {
@@ -887,6 +931,10 @@ service cloud.firestore {
               && ((state.winnerIndex == state.landlordIndex) == (result.seats[state.landlordIndex].id == userId)))))
         || (result.game == 'yacht'
           && getAfter(account).data.stats.yacht.wins == get(account).data.stats.yacht.wins + 1)
+        || (result.game == 'onecard'
+          && state.winnerIndex is int
+          && state.winnerIndex >= 0 && state.winnerIndex < result.seats.size()
+          && result.seats[state.winnerIndex].id == userId)
       );
     }
 

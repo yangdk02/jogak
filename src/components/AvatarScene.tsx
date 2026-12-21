@@ -391,7 +391,7 @@ interface Viewport {
 
 function getViewport(portrait: boolean, focus: AvatarSlot | undefined, hasHat: boolean): Viewport {
   if (portrait) {
-    return { sx: 21, sy: hasHat ? 6 : 21, cw: 78, ch: 78, sizeClass: 'w-[78px] h-[78px]' };
+    return { sx: 15, sy: hasHat ? 6 : 14, cw: 90, ch: 90, sizeClass: 'w-[90px] h-[90px]' };
   }
   if (focus === 'hat') {
     return { sx: 18, sy: 0, cw: 84, ch: 84, sizeClass: 'w-[84px] h-[84px]' };

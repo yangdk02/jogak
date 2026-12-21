@@ -387,9 +387,51 @@ export function YachtBanner({ className = 'w-full h-36' }: { className?: string 
   );
 }
 
+function OneCardBanner({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 200 100"
+      shapeRendering="crispEdges"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect width="200" height="100" fill="#1E5B58" />
+      <rect x="0" y="76" width="200" height="24" fill="#133D3B" />
+      <rect x="10" y="10" width="180" height="80" fill="none" stroke="#8CE0DA" strokeWidth="2" strokeDasharray="4 4" opacity="0.45" />
+      {/* Card stack */}
+      <g transform="translate(34,20)">
+        <rect x="0" y="0" width="38" height="54" fill="#FFFFFF" stroke="#182B40" strokeWidth="3" />
+        <rect x="6" y="6" width="8" height="8" fill="#182B40" />
+        <rect x="15" y="22" width="8" height="10" fill="#182B40" />
+        <rect x="11" y="26" width="16" height="6" fill="#182B40" />
+      </g>
+      {/* Red 7 card */}
+      <g transform="translate(76,14)">
+        <rect x="0" y="0" width="42" height="60" fill="#FFFDF7" stroke="#D97706" strokeWidth="3" />
+        <rect x="6" y="6" width="12" height="4" fill="#C92A2A" />
+        <rect x="14" y="10" width="4" height="10" fill="#C92A2A" />
+        <rect x="16" y="26" width="10" height="10" fill="#C92A2A" />
+        <rect x="19" y="22" width="4" height="18" fill="#C92A2A" />
+      </g>
+      {/* Joker attack card */}
+      <g transform="translate(124,22)">
+        <rect x="0" y="0" width="40" height="54" fill="#FEF2F2" stroke="#B91C1C" strokeWidth="3" />
+        <rect x="8" y="10" width="8" height="8" fill="#7C3AED" />
+        <rect x="24" y="10" width="8" height="8" fill="#DC2626" />
+        <rect x="10" y="20" width="20" height="14" fill="#FDE68A" />
+        <rect x="13" y="24" width="4" height="4" fill="#182B40" />
+        <rect x="23" y="24" width="4" height="4" fill="#182B40" />
+        <rect x="13" y="30" width="14" height="3" fill="#DC2626" />
+        <rect x="8" y="38" width="24" height="6" fill="#7C3AED" />
+      </g>
+    </svg>
+  );
+}
+
 export function GameBanner({ game, className }: { game: GameType; className?: string }) {
   if (game === 'daifugo') return <DaifugoBanner className={className} />;
   if (game === 'doudizhu') return <DoudizhuBanner className={className} />;
+  if (game === 'onecard') return <OneCardBanner className={className} />;
   return <YachtBanner className={className} />;
 }
 
@@ -407,7 +449,8 @@ export type PixelIconName =
   | 'bomb'
   | 'users'
   | 'volumeOn'
-  | 'volumeOff';
+  | 'volumeOff'
+  | 'onecard';
 
 const ICON_EMOJI: Record<PixelIconName, string> = {
   home: '🏠',
@@ -424,6 +467,7 @@ const ICON_EMOJI: Record<PixelIconName, string> = {
   users: '👥',
   volumeOn: '🔊',
   volumeOff: '🔇',
+  onecard: '🎴',
 };
 
 function resolveEvenEmojiSize(className: string): string {
@@ -474,5 +518,6 @@ export function PixelIcon({
 export function GameIcon({ game, className }: { game: GameType; className?: string }) {
   if (game === 'daifugo') return <PixelIcon name="cards" className={className} />;
   if (game === 'doudizhu') return <PixelIcon name="swords" className={className} />;
+  if (game === 'onecard') return <PixelIcon name="onecard" className={className} />;
   return <PixelIcon name="dice" className={className} />;
 }

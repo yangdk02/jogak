@@ -31,7 +31,13 @@ export function HandRankingsPanel({
     >
       <div className="flex items-center justify-between gap-2 pb-1.5 mb-2 border-b border-[#B9D7F2]">
         <strong className="text-[#0F2C4A]">
-          {game === 'daifugo' ? '대부호 족보 · 서열' : game === 'doudizhu' ? '투지주 족보 (9종)' : '요트 족보'}
+          {game === 'daifugo'
+            ? '대부호 족보 · 서열'
+            : game === 'doudizhu'
+              ? '투지주 족보 (9종)'
+              : game === 'onecard'
+                ? '원카드 규칙 · 상성'
+                : '요트 족보'}
         </strong>
         <button type="button" onClick={onClose} className="px-btn h-6 px-2 text-[11px] font-bold">
           닫기
@@ -87,6 +93,26 @@ export function HandRankingsPanel({
             </li>
           ))}
         </ul>
+      )}
+
+      {game === 'onecard' && (
+        <div className="space-y-1.5 leading-relaxed text-[#2A4D70]">
+          <p>
+            <strong className="text-[#1D5B96]">공격 등급:</strong>{' '}
+            2(+2) &lt; 일반 A(+3) &lt; ♠A(+5) &lt; 흑백 조커(+5) &lt; 컬러 조커(+7, 방어 불가)
+          </p>
+          <ul className="grid sm:grid-cols-2 gap-x-4 gap-y-1">
+            <li><strong className="text-[#1D5B96]">3 (방어):</strong> 같은 문양의 2·일반 A 공격만 상쇄</li>
+            <li><strong>7 (변경):</strong> 다음 차례 문양(♠·♦·♥·♣) 선택</li>
+            <li><strong>J (점프):</strong> 다음 1명 건너뛰기</li>
+            <li><strong>Q (리버스):</strong> 진행 방향 반전 (2인 시 1턴 추가)</li>
+            <li><strong>K (한 장 더):</strong> 같은 문양/K 추가 제출 (없으면 1장)</li>
+            <li><strong className="text-[#B91C1C]">파산:</strong> 손패 16장↑ 즉시 탈락 · 13장↑ 경고</li>
+          </ul>
+          <p className="text-[11px] text-[#446A8F]">
+            조커 공격을 먹은 직후 차례는 문양·숫자 제한 없이 아무 카드나 낼 수 있습니다.
+          </p>
+        </div>
       )}
     </div>
   );

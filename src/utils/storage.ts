@@ -38,6 +38,7 @@ export function loadProfile(): UserProfile {
       daifugo: { ...DEFAULT_PROFILE.stats.daifugo, ...saved.stats?.daifugo },
       doudizhu: { ...DEFAULT_PROFILE.stats.doudizhu, ...saved.stats?.doudizhu },
       yacht: { ...DEFAULT_PROFILE.stats.yacht, ...saved.stats?.yacht },
+      onecard: { ...DEFAULT_PROFILE.stats.onecard, ...saved.stats?.onecard },
     },
   };
 }

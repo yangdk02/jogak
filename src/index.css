@@ -732,6 +732,21 @@
   animation: cloud-drift 12s ease-in-out infinite;
 }
 
+@keyframes game-marquee {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-50%, 0, 0); }
+}
+
+.animate-game-marquee {
+  animation: game-marquee 20s linear infinite;
+  will-change: transform;
+}
+
+.game-marquee-viewport:hover .animate-game-marquee,
+.game-marquee-viewport:focus-within .animate-game-marquee {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dice-roll-1,
   .dice-roll-2,
@@ -748,7 +763,12 @@
   .animate-board-shake,
   .animate-callout-pop,
   .card-table-drop > *,
-  .animate-cloud-drift {
+  .animate-cloud-drift,
+  .animate-game-marquee {
     animation: none;
+  }
+
+  .game-marquee-viewport {
+    overflow-x: auto;
   }
 }

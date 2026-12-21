@@ -7,6 +7,7 @@ import { BotSpeedSelect } from './components/BotSpeedSelect';
 import { ChatSidebar } from './components/ChatSidebar';
 import { DaifugoGame } from './components/games/DaifugoGame';
 import { DoudizhuGame } from './components/games/DoudizhuGame';
+import { OneCardGame } from './components/games/OneCardGame';
 import { YachtGame } from './components/games/YachtGame';
 import { LeaderboardView } from './components/LeaderboardView';
 import { LobbyView } from './components/LobbyView';
@@ -47,7 +48,6 @@ import {
   CancelProposalLimitError,
   MatchControlLostError,
   concludeMatchTransaction,
-  deleteDummyLeaderboardEntries,
   ensureUserAccount,
   fetchLeaderboard,
   fetchUserHistory,
@@ -128,6 +128,7 @@ import {
   SerializedDaifugoState,
   SerializedDoudizhuState,
   SerializedGameState,
+  SerializedOneCardState,
   SerializedYachtState,
   UserAccountDoc,
 } from './types/match';
@@ -271,10 +272,11 @@ export default function App() {
   const concludingMatchIdRef = useRef<string | null>(null);
   const settledMatchIdsRef = useRef<Set<string>>(new Set());
   const settlingMatchIdsRef = useRef<Set<string>>(new Set());
-  const localStatCountsRef = useRef<{ matchId: string | null; revolutions: number; bombs: number }>({
+  const localStatCountsRef = useRef<{ matchId: string | null; revolutions: number; bombs: number; oneCardCalls: number }>({
     matchId: null,
     revolutions: 0,
     bombs: 0,
+    oneCardCalls: 0,
   });
   const lastAutoJoinedMatchRef = useRef<string | null>(null);
   const joiningInviteRef = useRef<boolean>(false);
@@ -288,10 +290,10 @@ export default function App() {
   activeRoomIdRef.current = activeRoomId;
   profileRef.current = profile;
 
-  const showToast = useCallback((text: string) => {
+  const showToast = useCallback((text: string, durationMs = 2600) => {
     setToast(text);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), durationMs);
   }, []);
 
   const surfaceAsyncError = useCallback(
@@ -347,7 +349,7 @@ export default function App() {
         pendingAckRevRef.current = -1;
         settledMatchIdsRef.current.clear();
         settlingMatchIdsRef.current.clear();
-        localStatCountsRef.current = { matchId: null, revolutions: 0, bombs: 0 };
+        localStatCountsRef.current = { matchId: null, revolutions: 0, bombs: 0, oneCardCalls: 0 };
         lastAutoJoinedMatchRef.current = null;
         joiningInviteRef.current = false;
         setFbUser(null);
@@ -717,7 +719,11 @@ export default function App() {
     settlingMatchIdsRef.current.add(matchId);
     const counts =
       localStatCountsRef.current.matchId === matchId
-        ? { revolutions: localStatCountsRef.current.revolutions, bombs: localStatCountsRef.current.bombs }
+        ? {
+            revolutions: localStatCountsRef.current.revolutions,
+            bombs: localStatCountsRef.current.bombs,
+            oneCardCalls: localStatCountsRef.current.oneCardCalls,
+          }
         : undefined;
     const playedAtLabel = `오늘 ${nowTimeLabel()}`;
     void settleParticipantMatchTransaction({
@@ -862,12 +868,17 @@ export default function App() {
       sound.play('join');
     } catch (err) {
       const code = (err as { code?: string })?.code ?? '';
+      console.error('Google sign-in failed:', code, err);
       if (code === 'auth/popup-closed-by-user') {
         setAuthError('로그인 창이 닫혔습니다. 다시 시도해 주세요.');
       } else if (code === 'auth/popup-blocked') {
         setAuthError('브라우저에서 팝업이 차단되었습니다. 팝업을 허용해 주세요.');
+      } else if (code === 'auth/unauthorized-domain') {
+        setAuthError(`현재 주소(${window.location.hostname})가 Firebase 승인된 도메인에 등록되어 있지 않습니다.`);
+      } else if (code === 'auth/cancelled-popup-request') {
+        setAuthError('이전 로그인 요청이 취소되었습니다. 다시 시도해 주세요.');
       } else {
-        setAuthError('Google 로그인에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+        setAuthError(`Google 로그인에 실패했습니다.${code ? ` (${code})` : ''}`);
       }
     } finally {
       setSigningIn(false);
@@ -1069,7 +1080,7 @@ export default function App() {
         localRevisionRef.current = res.match.revision;
         pendingAckRevRef.current = -1;
         concludingMatchIdRef.current = null;
-        localStatCountsRef.current = { matchId: res.match.matchId, revolutions: 0, bombs: 0 };
+        localStatCountsRef.current = { matchId: res.match.matchId, revolutions: 0, bombs: 0, oneCardCalls: 0 };
         setCompletedView(null);
         setRemoteSyncState(null);
         setDismissedRejectFor(-1);
@@ -1313,7 +1324,7 @@ export default function App() {
         localRevisionRef.current = 0;
         pendingAckRevRef.current = -1;
         concludingMatchIdRef.current = null;
-        localStatCountsRef.current = { matchId: res.match.matchId, revolutions: 0, bombs: 0 };
+        localStatCountsRef.current = { matchId: res.match.matchId, revolutions: 0, bombs: 0, oneCardCalls: 0 };
         setCompletedView(null);
         setActiveRoomId(params.roomId ?? null);
         setRemoteSyncState(null);
@@ -1340,7 +1351,21 @@ export default function App() {
           surfaceAsyncError(err);
         } else {
           console.error('Failed to start match:', err);
-          showMatchActionError(err, '게임을 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+          let detail = '';
+          if (err instanceof Error) {
+            try {
+              const parsed = JSON.parse(err.message) as { error?: string; operationType?: string; path?: string };
+              const op = [parsed?.operationType, parsed?.path].filter(Boolean).join(' ');
+              if (parsed?.error) detail = op ? ` [${op}] ${parsed.error}` : ` (${parsed.error})`;
+            } catch {
+              if (err.message) detail = ` (${err.message.slice(0, 80)})`;
+            }
+          }
+          if (isQuotaError(err)) {
+            showToast('오늘의 데이터베이스 사용량 한도에 도달했습니다.', 5500);
+          } else {
+            showToast(`게임을 시작하지 못했습니다.${detail}`, 5500);
+          }
         }
         return false;
       } finally {
@@ -1772,19 +1797,20 @@ export default function App() {
     [uid, cancelPendingSave, showToast, showMatchActionError, surfaceAsyncError]
   );
 
-  const handleLocalStatEvent = useCallback((kind: 'revolution' | 'bomb') => {
+  const handleLocalStatEvent = useCallback((kind: 'revolution' | 'bomb' | 'onecard') => {
     const matchId = activeMatchRef.current?.matchId ?? null;
     if (!matchId) return;
     if (localStatCountsRef.current.matchId !== matchId) {
-      localStatCountsRef.current = { matchId, revolutions: 0, bombs: 0 };
+      localStatCountsRef.current = { matchId, revolutions: 0, bombs: 0, oneCardCalls: 0 };
     }
     if (kind === 'revolution') localStatCountsRef.current.revolutions += 1;
-    else localStatCountsRef.current.bombs += 1;
+    else if (kind === 'bomb') localStatCountsRef.current.bombs += 1;
+    else localStatCountsRef.current.oneCardCalls += 1;
   }, []);
 
   // Stat Recording Callbacks
   const handleCardFinish = useCallback(
-    (finalState: SerializedDaifugoState | SerializedDoudizhuState) => {
+    (finalState: SerializedDaifugoState | SerializedDoudizhuState | SerializedOneCardState) => {
       const current = activeMatchRef.current;
       if (!uid || !current) return;
       const finished: MatchDoc = {
@@ -1795,7 +1821,11 @@ export default function App() {
         return;
       }
       const counts = localStatCountsRef.current.matchId === current.matchId
-        ? { revolutions: localStatCountsRef.current.revolutions, bombs: localStatCountsRef.current.bombs }
+        ? {
+            revolutions: localStatCountsRef.current.revolutions,
+            bombs: localStatCountsRef.current.bombs,
+            oneCardCalls: localStatCountsRef.current.oneCardCalls,
+          }
         : undefined;
       const outcome = computeParticipantOutcome(finished, uid, profileRef.current.stats, counts);
       sound.play(outcome.sound);
@@ -2123,6 +2153,18 @@ export default function App() {
         },
       });
       detail = `배수 ×${mult} · 레이팅 ${delta}`;
+    } else if (current.game === 'onecard') {
+      deriveStats = (prev) => {
+        const oc = prev.onecard ?? { games: 0, wins: 0, bankrupted: 0, oneCardCalls: 0 };
+        return {
+          ...prev,
+          onecard: {
+            ...oc,
+            games: oc.games + 1,
+          },
+        };
+      };
+      detail = `${current.seats.length}인 경기 기권`;
     } else {
       deriveStats = (prev) => ({
         ...prev,
@@ -2239,22 +2281,6 @@ export default function App() {
       else showMatchActionError(err, '전적을 초기화하지 못했습니다.');
     }
   }, [uid, showToast, showMatchActionError, surfaceAsyncError]);
-
-  const handleCleanupDummyData = useCallback(async () => {
-    if (!uid || !isAdmin) return;
-    try {
-      const deleted = await deleteDummyLeaderboardEntries(uid);
-      const fresh = await fetchLeaderboard();
-      setRemoteLeaderboard(fresh);
-      sound.play('clear');
-      showToast(
-        deleted > 0 ? `${deleted}개의 더미 데이터를 삭제했습니다.` : '삭제할 더미 데이터가 없습니다.'
-      );
-    } catch (err) {
-      if (isQuotaError(err)) surfaceAsyncError(err);
-      else showMatchActionError(err, '더미 데이터를 정리하지 못했습니다.');
-    }
-  }, [uid, isAdmin, showToast, showMatchActionError, surfaceAsyncError]);
 
   const handleSendFriendRequest = useCallback(
     async (target: { id: string; nickname: string; avatar: AvatarId }) => {
@@ -2834,6 +2860,50 @@ export default function App() {
                             }))
                           }
                         />
+                      ) : renderedPersistedMatch.game === 'onecard' ? (
+                        <OneCardGame
+                          key={renderedPersistedMatch.matchId}
+                          seats={renderedPersistedSeats}
+                          isSpectator={!renderedPersistedSeats.some((s) => s.isMe)}
+                          canRunBots={isOwnerControlling}
+                          canRematch={!isMultiplayerMatch(renderedPersistedMatch) || renderedPersistedMatch.ownerId === uid}
+                          settings={settings}
+                          botSpeed={renderedPersistedMatch.botSpeed ?? 'normal'}
+                          initialState={renderedPersistedMatch.gameState as SerializedOneCardState}
+                          remoteState={
+                            remoteSyncState as SerializedOneCardState | undefined
+                          }
+                          remoteSyncKey={remoteSyncKey}
+                          paused={gamePaused}
+                          onStateChange={handleGameStateChange}
+                          onLocalStatEvent={handleLocalStatEvent}
+                          onFinishMatch={handleCardFinish}
+                          onRequestRematch={(nextGameId) => {
+                            void launchPersistedMatch({
+                              roomId: renderedPersistedMatch.roomId,
+                              roomCode: renderedPersistedMatch.roomCode,
+                              roomTitle: renderedPersistedMatch.roomTitle,
+                              game: 'onecard',
+                              maxPlayers: renderedPersistedMatch.maxPlayers,
+                              botSpeed: renderedPersistedMatch.botSpeed,
+                              seats: renderedPersistedSeats,
+                              requireAllReady: false,
+                              options: { gameId: nextGameId },
+                            }).then((ok) => {
+                              if (!ok && !activeMatchIdRef.current && renderedPersistedMatch.roomId) {
+                                handleBackToWaiting();
+                              }
+                            });
+                          }}
+                          onSystemLog={handleSystemLog}
+                          onBackToWaiting={handleBackToWaiting}
+                          onToggleHighlight={() =>
+                            handleSettingsChange((prev) => ({
+                              ...prev,
+                              highlightPlayable: !prev.highlightPlayable,
+                            }))
+                          }
+                        />
                       ) : (
                         <YachtGame
                           key={renderedPersistedMatch.matchId}
@@ -2916,6 +2986,23 @@ export default function App() {
                             botSpeed={spectatedMatch.botSpeed ?? displayedRoom?.botSpeed ?? 'normal'}
                             initialState={spectatedMatch.gameState as SerializedDoudizhuState}
                             remoteState={spectatedMatch.gameState as SerializedDoudizhuState}
+                            remoteSyncKey={spectatedSyncKey}
+                            onFinishMatch={() => undefined}
+                            onSystemLog={() => undefined}
+                            onBackToWaiting={handleBackToWaiting}
+                            onToggleHighlight={() => undefined}
+                          />
+                        ) : spectatedMatch.game === 'onecard' ? (
+                          <OneCardGame
+                            key={`spec-${spectatedMatch.matchId}`}
+                            seats={hydrateSeats(spectatedMatch.seats, uid ?? '')}
+                            isSpectator={true}
+                            canRunBots={false}
+                            canRematch={false}
+                            settings={settings}
+                            botSpeed={spectatedMatch.botSpeed ?? displayedRoom?.botSpeed ?? 'normal'}
+                            initialState={spectatedMatch.gameState as SerializedOneCardState}
+                            remoteState={spectatedMatch.gameState as SerializedOneCardState}
                             remoteSyncKey={spectatedSyncKey}
                             onFinishMatch={() => undefined}
                             onSystemLog={() => undefined}
@@ -3092,7 +3179,6 @@ export default function App() {
           onSave={handleSaveProfile}
           onPurchaseAvatarItem={handlePurchaseAvatarItem}
           onResetStats={handleResetStats}
-          onCleanupDummyData={isAdmin ? handleCleanupDummyData : undefined}
           onSignOut={handleSignOut}
           onClose={() => setProfileOpen(false)}
         />

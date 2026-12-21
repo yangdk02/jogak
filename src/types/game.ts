@@ -1,6 +1,6 @@
 import type { AvatarStyle } from './avatar';
 
-export type GameType = 'daifugo' | 'doudizhu' | 'yacht';
+export type GameType = 'daifugo' | 'doudizhu' | 'yacht' | 'onecard';
 
 export type MainTab = 'lobby' | 'games' | 'ranking';
 
@@ -46,10 +46,18 @@ export interface YachtStats {
   yachtCount: number;
 }
 
+export interface OneCardStats {
+  games: number;
+  wins: number;
+  bankrupted: number;
+  oneCardCalls: number;
+}
+
 export interface PlayerStats {
   daifugo: DaifugoStats;
   doudizhu: DoudizhuStats;
   yacht: YachtStats;
+  onecard: OneCardStats;
 }
 
 export interface UserProfile {
@@ -190,6 +198,13 @@ export interface YachtResultPayload {
   playerCount: number;
 }
 
+export interface OneCardResultPayload {
+  won: boolean;
+  bankrupted: boolean;
+  oneCardCalls: number;
+  playerCount: number;
+}
+
 export const BOT_DELAY_MS: Record<BotSpeed, number> = {
   fast: 450,
   normal: 800,
@@ -255,6 +270,23 @@ export const GAME_META: Record<
       '상단 6칸(에이스~식스) 합계가 63점 이상이면 보너스 +35점을 획득합니다.',
       '하단에는 초이스, 포카드, 풀하우스, S/L 스트레이트(15/30점), 요트(5개 동일 50점)가 있습니다.',
       '12라운드를 마쳤을 때 총점이 가장 높은 플레이어가 승리합니다. 혼자서 최고점 도전도 가능합니다.',
+    ],
+  },
+  onecard: {
+    name: '원카드',
+    genre: '클래식 카드 털기',
+    playersLabel: '2~6인',
+    minPlayers: 2,
+    maxPlayers: 6,
+    defaultPlayers: 4,
+    shortDesc: '공격과 방어, 원카드 선언으로 가장 먼저 손패를 비우는 국민 카드 게임',
+    rules: [
+      '54장(조커 2장 포함) 덱으로 각자 7장씩 받고 시작합니다. 손패가 16장 이상이 되면 즉시 파산 탈락합니다.',
+      '공격 등급은 2(+2) < 일반 A(+3) < ♠A(+5) < 흑백 조커(+5) < 컬러 조커(+7)이며 상위·동급 공격으로 이어받을 수 있습니다.',
+      '컬러 조커는 방어 불가이며, 조커 공격이 끝난 뒤 다음 차례는 문양·숫자 제한 없이 아무 카드나 낼 수 있습니다.',
+      '3은 같은 문양의 2·일반 A 공격만 상쇄할 수 있습니다(♠A·조커 방어 불가).',
+      '7은 문양 변경, J는 점프, Q는 리버스(2인 시 한 번 더), K는 같은 문양·숫자 한 장 더 내기입니다.',
+      '손패가 1장이 되면 원카드! 버튼을 눌러야 하며, 다음 사람이 행동하기 전에 잡히면 벌칙 1장을 받습니다.',
     ],
   },
 };

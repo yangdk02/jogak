@@ -41,22 +41,37 @@ export function AuthGate({ loading, signingIn, error, onSignIn }: AuthGateProps)
           {error && <p className="text-xs font-bold text-[#991B1B]">{error}</p>}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {GAME_TYPES.map((game) => {
-            const meta = GAME_META[game];
-            return (
-              <div key={game} className="px-panel-soft p-3 space-y-2">
-                <div className="border-2 border-[#3C668F] bg-[#A6D1F6] overflow-hidden">
-                  <GameBanner game={game} className="w-full h-24 block object-cover" />
-                </div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="font-pixel-display text-lg text-[#173758]">{meta.name}</span>
-                  <span className="text-[12px] text-[#4C6E91] tabular-nums">{meta.playersLabel}</span>
-                </div>
-                <p className="text-xs text-[#3D6185] leading-relaxed">{meta.shortDesc}</p>
+        <div className="game-marquee-viewport [container-type:inline-size] overflow-hidden w-full">
+          <div className="flex w-max animate-game-marquee items-stretch">
+            {[0, 1].map((copy) => (
+              <div
+                key={copy}
+                aria-hidden={copy === 1 || undefined}
+                className="flex shrink-0 items-stretch"
+              >
+                {GAME_TYPES.map((game) => {
+                  const meta = GAME_META[game];
+                  return (
+                    <div
+                      key={`${copy}-${game}`}
+                      className="shrink-0 pr-3 w-[min(82cqi,260px)] md:w-[calc((100cqi+12px)/3)]"
+                    >
+                      <div className="px-panel-soft p-3 h-full flex flex-col gap-2">
+                        <div className="border-2 border-[#3C668F] bg-[#A6D1F6] overflow-hidden">
+                          <GameBanner game={game} className="w-full h-24 block object-cover" />
+                        </div>
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="font-pixel-display text-lg text-[#173758] whitespace-nowrap">{meta.name}</span>
+                          <span className="text-[12px] text-[#4C6E91] tabular-nums whitespace-nowrap">{meta.playersLabel}</span>
+                        </div>
+                        <p className="text-xs text-[#3D6185] leading-relaxed">{meta.shortDesc}</p>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            );
-          })}
+            ))}
+          </div>
         </div>
       </div>
     </div>

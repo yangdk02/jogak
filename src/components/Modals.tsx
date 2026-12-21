@@ -170,7 +170,7 @@ export function CreateRoomModal({
         {!lockGame && (
           <div>
             <label className="block font-bold text-[#204264] mb-1.5">게임 종목</label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {GAME_TYPES.map((g) => (
                 <button
                   key={g}
@@ -342,7 +342,7 @@ function pct(w: number, g: number): string {
 
 function StatsSummaryGrid({ stats }: { stats: PlayerStats }) {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs tabular-nums">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs tabular-nums">
       <div className="px-panel p-3 space-y-1">
         <p className="font-bold text-[#173758] border-b border-[#D1E5F8] pb-1 inline-flex items-center gap-1.5 w-full">
           <MonaEmoji symbol="🃏" className="text-[12px]" />
@@ -371,6 +371,15 @@ function StatsSummaryGrid({ stats }: { stats: PlayerStats }) {
         <p>평균: <strong>{stats.yacht.games > 0 ? Math.round(stats.yacht.totalScore / stats.yacht.games) : 0}점</strong></p>
         <p>요트 달성: <strong>{stats.yacht.yachtCount}회</strong></p>
       </div>
+      <div className="px-panel p-3 space-y-1">
+        <p className="font-bold text-[#173758] border-b border-[#D1E5F8] pb-1 inline-flex items-center gap-1.5 w-full">
+          <MonaEmoji symbol="🎴" className="text-[12px]" />
+          원카드
+        </p>
+        <p>승리: <strong>{stats.onecard?.wins ?? 0}회</strong> / {stats.onecard?.games ?? 0}판</p>
+        <p>원카드 선언: <strong>{stats.onecard?.oneCardCalls ?? 0}회</strong></p>
+        <p>파산: <strong>{stats.onecard?.bankrupted ?? 0}회</strong></p>
+      </div>
     </div>
   );
 }
@@ -384,7 +393,6 @@ export function ProfileModal({
   onSave,
   onPurchaseAvatarItem,
   onResetStats,
-  onCleanupDummyData,
   onSignOut,
   onClose,
 }: {
@@ -396,7 +404,6 @@ export function ProfileModal({
   onSave: (nickname: string, avatar: AvatarId, bio: string, avatarStyle: AvatarStyle) => Promise<boolean>;
   onPurchaseAvatarItem: (item: AvatarItemId) => Promise<void>;
   onResetStats: () => void;
-  onCleanupDummyData?: () => Promise<void>;
   onSignOut?: () => void;
   onClose: () => void;
 }) {
@@ -407,12 +414,10 @@ export function ProfileModal({
   const [avatarStyle, setAvatarStyle] = useState(() => sanitizeAvatarStyle(profile.avatarStyle));
   const [savingProfile, setSavingProfile] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [confirmCleanup, setConfirmCleanup] = useState(false);
-  const [cleaningDummy, setCleaningDummy] = useState(false);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    if (savingProfile || cleaningDummy) return;
+    if (savingProfile) return;
     const clean = nickname.trim().slice(0, 12) || profile.nickname;
     setSavingProfile(true);
     try {
@@ -422,25 +427,14 @@ export function ProfileModal({
     }
   };
 
-  const handleCleanup = async () => {
-    if (!onCleanupDummyData || cleaningDummy) return;
-    setCleaningDummy(true);
-    try {
-      await onCleanupDummyData();
-      setConfirmCleanup(false);
-    } finally {
-      setCleaningDummy(false);
-    }
-  };
-
   return (
     <PixelModal
       title="내 프로필 및 전적"
-      onClose={() => { if (!savingProfile && !cleaningDummy) onClose(); }}
+      onClose={() => { if (!savingProfile) onClose(); }}
       widthClass="max-w-2xl"
       footer={(
         <div className="flex justify-end">
-          <button type="submit" form={formId} disabled={savingProfile || cleaningDummy} className="px-btn-primary h-9 px-4 text-xs font-bold">
+          <button type="submit" form={formId} disabled={savingProfile} className="px-btn-primary h-9 px-4 text-xs font-bold">
             {savingProfile ? '저장 중…' : '프로필 저장'}
           </button>
         </div>
@@ -448,64 +442,26 @@ export function ProfileModal({
     >
       <div className="space-y-4 text-xs">
         {accountEmail && onSignOut && (
-          <div className="px-panel px-3 py-2.5 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <OverflowText as="p" className="font-bold text-[#153452]">{accountEmail}</OverflowText>
-                {isAdmin && (
-                  <span className="px-1.5 py-0.5 text-[11px] font-bold bg-[#FEF3C7] text-[#92400E] border border-[#D97706] whitespace-nowrap shrink-0">
-                    관리자
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                disabled={savingProfile || cleaningDummy}
-                onClick={() => {
-                  sound.play('click');
-                  onSignOut();
-                }}
-                className="px-btn h-8 px-3 text-xs font-bold whitespace-nowrap shrink-0"
-              >
-                로그아웃
-              </button>
+          <div className="px-panel px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <OverflowText as="p" className="font-bold text-[#153452]">{accountEmail}</OverflowText>
+              {isAdmin && (
+                <span className="px-1.5 py-0.5 text-[11px] font-bold bg-[#FEF3C7] text-[#92400E] border border-[#D97706] whitespace-nowrap shrink-0">
+                  관리자
+                </span>
+              )}
             </div>
-            {isAdmin && onCleanupDummyData && (
-              <div className="pt-2 border-t border-[#D1E5F8] flex flex-wrap items-center justify-end gap-2">
-                {!confirmCleanup ? (
-                  <button
-                    type="button"
-                    disabled={savingProfile}
-                    onClick={() => {
-                      sound.play('click');
-                      setConfirmCleanup(true);
-                    }}
-                    className="px-btn h-7 px-2.5 text-[12px] font-bold whitespace-nowrap shrink-0"
-                  >
-                    실사용자 제외 더미 데이터 정리
-                  </button>
-                ) : (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      disabled={cleaningDummy}
-                      onClick={() => void handleCleanup()}
-                      className="px-btn-danger h-7 px-2.5 text-[12px] font-bold"
-                    >
-                      {cleaningDummy ? '정리 중…' : '정리 확인'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={cleaningDummy}
-                      onClick={() => setConfirmCleanup(false)}
-                      className="px-btn h-7 px-2 text-[12px]"
-                    >
-                      취소
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
+            <button
+              type="button"
+              disabled={savingProfile}
+              onClick={() => {
+                sound.play('click');
+                onSignOut();
+              }}
+              className="px-btn h-8 px-3 text-xs font-bold whitespace-nowrap shrink-0"
+            >
+              로그아웃
+            </button>
           </div>
         )}
         <form id={formId} onSubmit={handleSave}>
@@ -890,7 +846,7 @@ export function RulesModal({ game, onClose }: { game: GameType; onClose: () => v
     <PixelModal title={`${meta.name} 규칙 안내`} onClose={onClose}>
       <div className="space-y-3 text-xs text-[#1D3E60]">
         <div className="flex items-center gap-2 text-[#4B6E91]">
-          <PixelIcon name={game === 'yacht' ? 'dice' : game === 'doudizhu' ? 'swords' : 'cards'} className="w-4 h-4" />
+          <PixelIcon name={game === 'yacht' ? 'dice' : game === 'doudizhu' ? 'swords' : game === 'onecard' ? 'onecard' : 'cards'} className="w-4 h-4" />
           <span>{meta.genre} · {meta.playersLabel}</span>
         </div>
         <ol className="space-y-2.5 list-decimal pl-5 leading-relaxed">
@@ -915,6 +871,9 @@ function getForfeitPenaltyText(match: MatchDoc): string {
   }
   if (match.game === 'doudizhu') {
     return '즉시 패배로 기록되며 현재 배수 기준으로 레이팅이 차감됩니다.';
+  }
+  if (match.game === 'onecard') {
+    return '즉시 패배로 기록됩니다.';
   }
   if (match.seats.length === 1) {
     return '솔로 경기가 패배로 기록되며 현재 점수는 최고점에 반영되지 않습니다.';

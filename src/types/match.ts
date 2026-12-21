@@ -1,6 +1,12 @@
 import { Timestamp } from 'firebase/firestore';
 import { DaifugoPile, dealDaifugo, getDaifugoClasses } from '../engines/daifugo';
 import { dealDoudizhu, DoudizhuPile } from '../engines/doudizhu';
+import {
+  createInitialOneCardState,
+  OneCardFinishReason,
+  OneCardState,
+  OneCardSuit,
+} from '../engines/onecard';
 import { ALL_CATEGORIES, getTotalScore, YachtCategory, YachtScoreSheet } from '../engines/yacht';
 import {
   AvatarId,
@@ -210,10 +216,37 @@ export interface SerializedYachtState {
   lastPick: { playerIndex: number; category: YachtCategory } | null;
 }
 
+export interface SerializedOneCardState {
+  gameId: number;
+  phase: 'playing' | 'summary';
+  direction: 1 | -1;
+  turnIndex: number;
+  currentSuit: OneCardSuit;
+  suitChangedBySeven: boolean;
+  topCard: Card;
+  deck: Card[];
+  discardPile: Card[];
+  attackStack: number;
+  attackTier: number;
+  lastAttackWasJoker: boolean;
+  freePlayAfterJoker: boolean;
+  pendingSuitSelect: boolean;
+  pendingKFollowUp: boolean;
+  hands: Record<string, Card[]>;
+  saidOneCard: boolean[];
+  oneCardWindowIndex: number | null;
+  bankrupt: boolean[];
+  lastAction: string[];
+  winnerIndex: number | null;
+  finishReason: OneCardFinishReason | null;
+  oneCardCallsByMe: number;
+}
+
 export type SerializedGameState =
   | SerializedDaifugoState
   | SerializedDoudizhuState
-  | SerializedYachtState;
+  | SerializedYachtState
+  | SerializedOneCardState;
 
 export interface MatchDoc {
   botSpeed?: BotSpeed;
@@ -493,6 +526,98 @@ export function sanitizeYachtState(state: SerializedYachtState, seatCount?: numb
   };
 }
 
+function normalizeOneCardSuit(raw: unknown): OneCardSuit {
+  return raw === 'D' || raw === 'H' || raw === 'C' || raw === 'S' ? raw : 'S';
+}
+
+function normalizeOneCardFinishReason(raw: unknown): OneCardFinishReason | null {
+  return raw === 'empty' || raw === 'last_standing' || raw === 'deck_empty' ? raw : null;
+}
+
+export function serializeOneCard(state: OneCardState): SerializedOneCardState {
+  const seatCount = Math.min(6, Math.max(2, state.hands.length));
+  const handsMap: Record<string, Card[]> = {};
+  for (let i = 0; i < seatCount; i++) {
+    handsMap[String(i)] = Array.isArray(state.hands[i]) ? state.hands[i].map(cleanCard) : [];
+  }
+  const deck = Array.isArray(state.deck) ? state.deck.slice(0, 54).map(cleanCard) : [];
+  const discardPile = Array.isArray(state.discardPile) ? state.discardPile.slice(0, 54).map(cleanCard) : [];
+  const topCard = state.topCard ? cleanCard(state.topCard) : (discardPile[discardPile.length - 1] ?? { id: 'S-4', suit: 'S', value: 4, label: '4' });
+  return {
+    gameId: clampNum(state.gameId, 0, 10000),
+    phase: state.phase === 'summary' ? 'summary' : 'playing',
+    direction: state.direction === -1 ? -1 : 1,
+    turnIndex: clampNum(state.turnIndex, 0, seatCount - 1),
+    currentSuit: normalizeOneCardSuit(state.currentSuit),
+    suitChangedBySeven: Boolean(state.suitChangedBySeven),
+    topCard,
+    deck,
+    discardPile,
+    attackStack: clampNum(state.attackStack, 0, 54),
+    attackTier: clampNum(state.attackTier, 0, 5),
+    lastAttackWasJoker: Boolean(state.lastAttackWasJoker),
+    freePlayAfterJoker: Boolean(state.freePlayAfterJoker),
+    pendingSuitSelect: Boolean(state.pendingSuitSelect),
+    pendingKFollowUp: Boolean(state.pendingKFollowUp),
+    hands: handsMap,
+    saidOneCard: Array.from({ length: seatCount }, (_, i) => Boolean(state.saidOneCard?.[i])),
+    oneCardWindowIndex:
+      typeof state.oneCardWindowIndex === 'number' && Number.isFinite(state.oneCardWindowIndex)
+        ? clampNum(state.oneCardWindowIndex, 0, seatCount - 1)
+        : null,
+    bankrupt: Array.from({ length: seatCount }, (_, i) => Boolean(state.bankrupt?.[i])),
+    lastAction: Array.from({ length: seatCount }, (_, i) => String(state.lastAction?.[i] ?? '').slice(0, 40)),
+    winnerIndex:
+      typeof state.winnerIndex === 'number' && Number.isFinite(state.winnerIndex)
+        ? clampNum(state.winnerIndex, 0, seatCount - 1)
+        : null,
+    finishReason: normalizeOneCardFinishReason(state.finishReason),
+    oneCardCallsByMe: clampNum(state.oneCardCallsByMe, 0, 50),
+  };
+}
+
+export function deserializeOneCard(raw: SerializedOneCardState, seatCount: number): OneCardState {
+  const count = Math.min(6, Math.max(2, seatCount));
+  const hands: Card[][] = [];
+  for (let i = 0; i < count; i++) {
+    hands.push((raw.hands?.[String(i)] ?? []).map(cleanCard));
+  }
+  const deck = Array.isArray(raw.deck) ? raw.deck.map(cleanCard) : [];
+  const discardPile = Array.isArray(raw.discardPile) ? raw.discardPile.map(cleanCard) : [];
+  const topCard = raw.topCard ? cleanCard(raw.topCard) : (discardPile[discardPile.length - 1] ?? { id: 'S-4', suit: 'S', value: 4, label: '4' });
+  return {
+    gameId: clampNum(raw.gameId ?? 1, 0, 10000),
+    phase: raw.phase === 'summary' ? 'summary' : 'playing',
+    direction: raw.direction === -1 ? -1 : 1,
+    turnIndex: clampNum(raw.turnIndex ?? 0, 0, count - 1),
+    currentSuit: normalizeOneCardSuit(raw.currentSuit),
+    suitChangedBySeven: Boolean(raw.suitChangedBySeven),
+    topCard,
+    deck,
+    discardPile,
+    attackStack: clampNum(raw.attackStack ?? 0, 0, 54),
+    attackTier: clampNum(raw.attackTier ?? 0, 0, 5),
+    lastAttackWasJoker: Boolean(raw.lastAttackWasJoker),
+    freePlayAfterJoker: Boolean(raw.freePlayAfterJoker),
+    pendingSuitSelect: Boolean(raw.pendingSuitSelect),
+    pendingKFollowUp: Boolean(raw.pendingKFollowUp),
+    hands,
+    saidOneCard: Array.from({ length: count }, (_, i) => Boolean(raw.saidOneCard?.[i])),
+    oneCardWindowIndex:
+      typeof raw.oneCardWindowIndex === 'number' && Number.isFinite(raw.oneCardWindowIndex)
+        ? clampNum(raw.oneCardWindowIndex, 0, count - 1)
+        : null,
+    bankrupt: Array.from({ length: count }, (_, i) => Boolean(raw.bankrupt?.[i])),
+    lastAction: Array.from({ length: count }, (_, i) => String(raw.lastAction?.[i] ?? '')),
+    winnerIndex:
+      typeof raw.winnerIndex === 'number' && Number.isFinite(raw.winnerIndex)
+        ? clampNum(raw.winnerIndex, 0, count - 1)
+        : null,
+    finishReason: normalizeOneCardFinishReason(raw.finishReason),
+    oneCardCallsByMe: clampNum(raw.oneCardCallsByMe ?? 0, 0, 50),
+  };
+}
+
 export function createInitialGameState(
   game: GameType,
   seatCount: number,
@@ -544,6 +669,10 @@ export function createInitialGameState(
     });
   }
 
+  if (game === 'onecard') {
+    return serializeOneCard(createInitialOneCardState(seatCount, options?.gameId ?? 1));
+  }
+
   return sanitizeYachtState({
     gameId: options?.gameId ?? 1,
     phase: 'playing',
@@ -568,6 +697,10 @@ export function describeMatchProgress(match: MatchDoc): string {
     const phase = gs.phase === 'bidding' ? '지주 경매 중' : `배수 ×${gs.multiplier}`;
     return gs.series ? `${gs.series.round} / ${gs.series.limit}판 · ${phase}` : phase;
   }
+  if (match.game === 'onecard') {
+    const gs = match.gameState as SerializedOneCardState;
+    return gs.attackStack > 0 ? `공격 누적 +${gs.attackStack}장` : `남은 덱 ${gs.deck.length}장`;
+  }
   const gs = match.gameState as SerializedYachtState;
   return `라운드 ${gs.round} / 12`;
 }
@@ -586,7 +719,7 @@ export function computeParticipantOutcome(
   match: MatchDoc,
   uid: string,
   prevStats: PlayerStats,
-  localCounts?: { revolutions?: number; bombs?: number }
+  localCounts?: { revolutions?: number; bombs?: number; oneCardCalls?: number }
 ): ParticipantOutcome {
   const myIdx = match.seats.findIndex((s) => !s.isBot && s.id === uid);
 
@@ -648,6 +781,24 @@ export function computeParticipantOutcome(
           result: 'forfeit',
           summary: '기권 패배',
           detail: `배수 ×${mult} · 레이팅 ${delta}`,
+          toastMsg: '경기를 기권했습니다. 패배가 전적에 반영되었습니다.',
+          sound: 'lose',
+          earnsAvatarWin: false,
+        };
+      }
+      if (match.game === 'onecard') {
+        const oc = prevStats.onecard ?? { games: 0, wins: 0, bankrupted: 0, oneCardCalls: 0 };
+        return {
+          nextStats: {
+            ...prevStats,
+            onecard: {
+              ...oc,
+              games: oc.games + 1,
+            },
+          },
+          result: 'forfeit',
+          summary: '기권 패배',
+          detail: `${match.seats.length}인 경기 기권`,
           toastMsg: '경기를 기권했습니다. 패배가 전적에 반영되었습니다.',
           sound: 'lose',
           earnsAvatarWin: false,
@@ -728,6 +879,25 @@ export function computeParticipantOutcome(
         summary: '기권승',
         detail: `${forfeiterName}님 기권 · 레이팅 +${base}`,
         toastMsg: `${forfeiterName}님이 기권하여 승리했습니다. 레이팅 +${base}`,
+        sound: 'win',
+        earnsAvatarWin: false,
+      };
+    }
+    if (match.game === 'onecard') {
+      const oc = prevStats.onecard ?? { games: 0, wins: 0, bankrupted: 0, oneCardCalls: 0 };
+      return {
+        nextStats: {
+          ...prevStats,
+          onecard: {
+            ...oc,
+            games: oc.games + 1,
+            wins: oc.wins + 1,
+          },
+        },
+        result: 'win',
+        summary: '기권승',
+        detail: `${forfeiterName}님 기권 · ${match.seats.length}인 경기`,
+        toastMsg: `${forfeiterName}님이 기권하여 승리했습니다.`,
         sound: 'win',
         earnsAvatarWin: false,
       };
@@ -845,6 +1015,40 @@ export function computeParticipantOutcome(
       summary: `${roleKr} ${won ? '승리' : '패배'}`,
       detail: `배수 ×${mult} · 폭탄 ${bombs}회 · 레이팅 ${deltaStr}`,
       toastMsg: `${roleKr} ${won ? '승리' : '패배'}! 레이팅 ${deltaStr}`,
+      sound: won ? 'win' : 'lose',
+      earnsAvatarWin: won && match.seats.length > 1,
+    };
+  }
+
+  if (match.game === 'onecard') {
+    const gs = match.gameState as SerializedOneCardState;
+    const won = gs.winnerIndex !== null && gs.winnerIndex === myIdx;
+    const isBankrupt = myIdx >= 0 ? Boolean(gs.bankrupt[myIdx]) : false;
+    const oc = prevStats.onecard ?? { games: 0, wins: 0, bankrupted: 0, oneCardCalls: 0 };
+    const reasonLabel =
+      gs.finishReason === 'last_standing'
+        ? '최후 1인 생존'
+        : gs.finishReason === 'deck_empty'
+          ? '카드 소진 판정'
+          : '손패 0장';
+    return {
+      nextStats: {
+        ...prevStats,
+        onecard: {
+          games: oc.games + 1,
+          wins: oc.wins + (won ? 1 : 0),
+          bankrupted: oc.bankrupted + (isBankrupt ? 1 : 0),
+          oneCardCalls: oc.oneCardCalls + (localCounts?.oneCardCalls ?? 0),
+        },
+      },
+      result: won ? 'win' : 'lose',
+      summary: won ? '승리' : isBankrupt ? '파산 패배' : '패배',
+      detail: `${match.seats.length}인 경기 · ${reasonLabel}`,
+      toastMsg: won
+        ? '원카드 승리! 전적이 계정에 저장되었습니다.'
+        : isBankrupt
+          ? '파산했습니다. 전적이 계정에 저장되었습니다.'
+          : '원카드 종료! 전적이 계정에 저장되었습니다.',
       sound: won ? 'win' : 'lose',
       earnsAvatarWin: won && match.seats.length > 1,
     };

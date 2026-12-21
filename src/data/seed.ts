@@ -27,6 +27,7 @@ export const EMPTY_STATS: PlayerStats = {
   daifugo: { games: 0, wins: 0, currentStreak: 0, bestStreak: 0, revolutions: 0 },
   doudizhu: { games: 0, landlordGames: 0, landlordWins: 0, farmerGames: 0, farmerWins: 0, bombsUsed: 0, rating: 1200 },
   yacht: { games: 0, wins: 0, bestScore: 0, totalScore: 0, yachtCount: 0 },
+  onecard: { games: 0, wins: 0, bankrupted: 0, oneCardCalls: 0 },
 };
 
 export const DEFAULT_PROFILE: UserProfile = {

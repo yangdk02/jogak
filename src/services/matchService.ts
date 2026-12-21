@@ -91,6 +91,7 @@ export function sanitizeStats(raw?: Partial<PlayerStats> | null): PlayerStats {
   const d = raw?.daifugo ?? EMPTY_STATS.daifugo;
   const z = raw?.doudizhu ?? EMPTY_STATS.doudizhu;
   const y = raw?.yacht ?? EMPTY_STATS.yacht;
+  const o = raw?.onecard ?? EMPTY_STATS.onecard;
   return {
     daifugo: {
       games: clampInt(d.games, 0, 1000000),
@@ -114,6 +115,12 @@ export function sanitizeStats(raw?: Partial<PlayerStats> | null): PlayerStats {
       bestScore: clampInt(y.bestScore, 0, 400),
       totalScore: clampInt(y.totalScore, 0, 400000000),
       yachtCount: clampInt(y.yachtCount, 0, 1000000),
+    },
+    onecard: {
+      games: clampInt(o.games, 0, 1000000),
+      wins: clampInt(o.wins, 0, 1000000),
+      bankrupted: clampInt(o.bankrupted, 0, 1000000),
+      oneCardCalls: clampInt(o.oneCardCalls, 0, 1000000),
     },
   };
 }

@@ -232,6 +232,21 @@ export function LobbyView({
                     </span>
                   </>
                 )}
+                {focusedGame === 'onecard' && (
+                  <>
+                    <span>
+                      승리 <strong className="text-[#163656]">{(profile.stats.onecard?.wins ?? 0)}회</strong> ({pct(profile.stats.onecard?.wins ?? 0, profile.stats.onecard?.games ?? 0)})
+                    </span>
+                    <span aria-hidden="true" className="text-[#8AB2D8]">·</span>
+                    <span>
+                      원카드 선언 <strong className="text-[#163656]">{profile.stats.onecard?.oneCardCalls ?? 0}회</strong>
+                    </span>
+                    <span aria-hidden="true" className="text-[#8AB2D8]">·</span>
+                    <span>
+                      파산 <strong className="text-[#163656]">{profile.stats.onecard?.bankrupted ?? 0}회</strong>
+                    </span>
+                  </>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">

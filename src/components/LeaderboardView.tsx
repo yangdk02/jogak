@@ -21,12 +21,18 @@ function totalWins(e: LeaderboardEntry): number {
     e.stats.daifugo.wins +
     e.stats.doudizhu.landlordWins +
     e.stats.doudizhu.farmerWins +
-    e.stats.yacht.wins
+    e.stats.yacht.wins +
+    (e.stats.onecard?.wins ?? 0)
   );
 }
 
 function totalGames(e: LeaderboardEntry): number {
-  return e.stats.daifugo.games + e.stats.doudizhu.games + e.stats.yacht.games;
+  return (
+    e.stats.daifugo.games +
+    e.stats.doudizhu.games +
+    e.stats.yacht.games +
+    (e.stats.onecard?.games ?? 0)
+  );
 }
 
 function overallScore(e: LeaderboardEntry): number {
@@ -35,7 +41,8 @@ function overallScore(e: LeaderboardEntry): number {
     e.stats.daifugo.wins * 24 +
     e.stats.daifugo.revolutions * 15 +
     e.stats.yacht.bestScore * 2 +
-    e.stats.yacht.yachtCount * 30
+    e.stats.yacht.yachtCount * 30 +
+    (e.stats.onecard?.wins ?? 0) * 20
   );
 }
 
@@ -51,6 +58,12 @@ export function LeaderboardView({ entries, onInspectUser }: LeaderboardViewProps
         return b.stats.daifugo.bestStreak - a.stats.daifugo.bestStreak;
       }
       if (tab === 'doudizhu') return b.stats.doudizhu.rating - a.stats.doudizhu.rating;
+      if (tab === 'onecard') {
+        const bw = b.stats.onecard?.wins ?? 0;
+        const aw = a.stats.onecard?.wins ?? 0;
+        if (bw !== aw) return bw - aw;
+        return (b.stats.onecard?.oneCardCalls ?? 0) - (a.stats.onecard?.oneCardCalls ?? 0);
+      }
       if (b.stats.yacht.bestScore !== a.stats.yacht.bestScore) return b.stats.yacht.bestScore - a.stats.yacht.bestScore;
       return b.stats.yacht.yachtCount - a.stats.yacht.yachtCount;
     });
@@ -64,6 +77,7 @@ export function LeaderboardView({ entries, onInspectUser }: LeaderboardViewProps
     if (tab === 'overall') return `${overallScore(e).toLocaleString()}점`;
     if (tab === 'daifugo') return `대부호 ${e.stats.daifugo.wins}회 · ${e.stats.daifugo.bestStreak}연승`;
     if (tab === 'doudizhu') return `레이팅 ${e.stats.doudizhu.rating}`;
+    if (tab === 'onecard') return `승리 ${e.stats.onecard?.wins ?? 0}회 · 원카드 ${e.stats.onecard?.oneCardCalls ?? 0}회`;
     return `최고 ${e.stats.yacht.bestScore}점 · 요트 ${e.stats.yacht.yachtCount}회`;
   };
 
@@ -168,6 +182,14 @@ export function LeaderboardView({ entries, onInspectUser }: LeaderboardViewProps
                   <th className="py-2.5 pl-2 pr-3 text-right whitespace-nowrap">역대 최고점</th>
                 </>
               )}
+              {tab === 'onecard' && (
+                <>
+                  <th className="py-2.5 px-2 text-right whitespace-nowrap">승리</th>
+                  <th className="py-2.5 px-2 text-right whitespace-nowrap">원카드 선언</th>
+                  <th className="py-2.5 px-2 text-right whitespace-nowrap">파산</th>
+                  <th className="py-2.5 pl-2 pr-3 text-right whitespace-nowrap">승률</th>
+                </>
+              )}
             </tr>
           </thead>
           <tbody className="divide-y divide-[#D7E9FA] tabular-nums">
@@ -238,6 +260,18 @@ export function LeaderboardView({ entries, onInspectUser }: LeaderboardViewProps
                     <td className="py-2.5 px-2 text-right">{entry.stats.yacht.yachtCount}회</td>
                     <td className="py-2.5 pl-2 pr-3 text-right font-bold text-[#1A4B7C]">
                       {entry.stats.yacht.bestScore}점
+                    </td>
+                  </>
+                )}
+                {tab === 'onecard' && (
+                  <>
+                    <td className="py-2.5 px-2 text-right font-bold text-[#1A4B7C]">
+                      {entry.stats.onecard?.wins ?? 0}회
+                    </td>
+                    <td className="py-2.5 px-2 text-right">{entry.stats.onecard?.oneCardCalls ?? 0}회</td>
+                    <td className="py-2.5 px-2 text-right">{entry.stats.onecard?.bankrupted ?? 0}회</td>
+                    <td className="py-2.5 pl-2 pr-3 text-right">
+                      {pct(entry.stats.onecard?.wins ?? 0, entry.stats.onecard?.games ?? 0)}
                     </td>
                   </>
                 )}

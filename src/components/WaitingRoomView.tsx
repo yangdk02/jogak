@@ -105,7 +105,7 @@ export function WaitingRoomView({
 
       {/* Seat Grid */}
       <section aria-label="플레이어 좌석">
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9.5rem),1fr))] gap-2.5">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,156px),1fr))] gap-2.5">
           {Array.from({ length: room.maxPlayers }).map((_, idx) => {
             const seat = room.seats[idx];
             if (!seat) {

@@ -53,9 +53,7 @@ export function AvatarWardrobe({
             </button>
           )}
         </div>
-        {isAdmin ? (
-          <span className="font-bold text-[#9A5B00]">관리자 · 전체 무료 사용</span>
-        ) : (
+        {!isAdmin && (
           <span className="font-bold tabular-nums text-[#204264]" aria-live="polite">
             보유 포인트 {wallet.balance.toLocaleString()}점
           </span>

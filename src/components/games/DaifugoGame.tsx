@@ -561,7 +561,7 @@ export function DaifugoGame({
             return (
               <div
                 key={seat.id}
-                className={`border-2 px-3 py-2 min-w-[140px] ${showOpponentPortraits ? 'max-w-[260px]' : 'max-w-[190px]'} transition-colors ${
+                className={`border-2 px-3 py-2 min-w-[140px] ${showOpponentPortraits ? 'max-w-[276px]' : 'max-w-[190px]'} transition-colors ${
                   active
                     ? 'border-[#FBBF24] bg-[#FEF9E7] text-[#1D3550] shadow-[0_3px_0_#B45309]'
                     : finishedPos >= 0
