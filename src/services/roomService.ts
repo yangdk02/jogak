@@ -789,10 +789,6 @@ export async function sendRoomMessage(params: {
   }
 }
 
-export function buildInviteUrl(roomId: string): string {
-  return `${window.location.origin}/?room=${encodeURIComponent(roomId)}`;
-}
-
 export function parseInviteRoomIdFromUrl(url: Location = window.location): string | null {
   const fromQuery = new URLSearchParams(url.search).get('room')?.trim() ?? '';
   if (/^[a-zA-Z0-9_-]{1,128}$/.test(fromQuery)) return fromQuery;

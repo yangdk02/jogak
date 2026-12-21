@@ -75,7 +75,6 @@ import {
 } from './services/friendService';
 import {
   addBotToRoom,
-  buildInviteUrl,
   createRoom,
   fetchRoomOnce,
   joinRoom,
@@ -94,6 +93,12 @@ import {
   updateRoomBotSpeed,
 } from './services/roomService';
 import { trackRoomPresence } from './services/roomPresence';
+import {
+  clearOnlinePresence, dismissRoomInvitation, INVITATION_WINDOW_MS, ONLINE_WINDOW_MS,
+  sendRoomInvitation, subscribeFriendPresence, subscribeRoomInvitations, trackOnlinePresence,
+  type RoomInvitation,
+} from './services/roomInvitationService';
+import { InviteFriendsModal, RoomInvitationPopups } from './components/RoomInvitations';
 import {
   AvatarId,
   BotSpeed,
@@ -240,6 +245,12 @@ export default function App() {
   const [rulesGame, setRulesGame] = useState<GameType | null>(null);
   const [friendships, setFriendships] = useState<FriendshipItem[]>([]);
   const [friendBusyId, setFriendBusyId] = useState<string | null>(null);
+  const [invitePickerOpen, setInvitePickerOpen] = useState(false);
+  const [friendPresence, setFriendPresence] = useState<Record<string, number>>({});
+  const [incomingInvitations, setIncomingInvitations] = useState<RoomInvitation[]>([]);
+  const [invitationClock, setInvitationClock] = useState(Date.now);
+  const [invitationBusy, setInvitationBusy] = useState(false);
+  const [invitationNotice, setInvitationNotice] = useState<string | null>(null);
   const [inspectedUser, setInspectedUser] = useState<{
     id?: string;
     nickname: string;
@@ -904,10 +915,11 @@ export default function App() {
     if (!(await flushPendingSave())) return;
     const roomId = activeRoomIdRef.current;
     if (roomId && !(await leaveSharedRoom(roomId))) return;
+    if (uid && navigator.onLine) await clearOnlinePresence(uid).catch(() => undefined);
     setProfileOpen(false);
     await signOut(auth);
     showToast('로그아웃되었습니다.');
-  }, [flushPendingSave, leaveSharedRoom, showToast]);
+  }, [flushPendingSave, leaveSharedRoom, showToast, uid]);
 
   // Keep the selected settings visible until Firestore acknowledges the write.
   const handleSettingsChange = useCallback(
@@ -1002,14 +1014,67 @@ export default function App() {
   }, [isInPersistedMatch, persistedSeats, completedView, activeRoom]);
 
   const sharedChatRoomId = useMemo(() => {
-    if (isInPersistedMatch && activeMatch?.roomId) return activeMatch.roomId;
-    if (completedView?.match.roomId) return completedView.match.roomId;
-    if (!isInPersistedMatch && !completedView && activeRoomId) return activeRoomId;
+    if (!activeRoom) return null;
+    if (isInPersistedMatch) return activeMatch?.roomId === activeRoom.id ? activeRoom.id : null;
+    if (completedView) return completedView.match.roomId === activeRoom.id ? activeRoom.id : null;
+    if (activeRoomId) return activeRoom.id;
     return null;
-  }, [isInPersistedMatch, activeMatch?.roomId, completedView?.match.roomId, activeRoomId]);
+  }, [activeRoom, isInPersistedMatch, activeMatch?.roomId, completedView, activeRoomId]);
   sharedChatRoomIdRef.current = sharedChatRoomId;
 
-  const inviteRoomId = sharedChatRoomId;
+  const invitationRoom = activeRoom && sharedChatRoomId === activeRoom.id && !completedView
+    && (activeRoom.status === 'waiting' || activeRoom.allowSpectators) ? activeRoom : null;
+  useEffect(() => {
+    if (!invitationRoom) setInvitePickerOpen(false);
+  }, [invitationRoom?.id]);
+  const invitationFriends = useMemo(() => friendships.flatMap((friendship) => {
+    if (!uid || friendship.status !== 'accepted') return [];
+    const id = friendship.users.find((userId) => userId !== uid);
+    return id && friendship.profiles[id] ? [{ id, ...friendship.profiles[id] }] : [];
+  }), [friendships, uid]);
+
+  useEffect(() => {
+    if (!accountReady || !uid) return;
+    return trackOnlinePresence(uid);
+  }, [accountReady, uid]);
+
+  useEffect(() => {
+    if (!accountReady || !uid) {
+      setIncomingInvitations([]);
+      setInvitePickerOpen(false);
+      setInvitationNotice(null);
+      return;
+    }
+    return subscribeRoomInvitations(uid, (invitations) => {
+      setIncomingInvitations(invitations);
+      setInvitationClock(Date.now());
+    }, (error) => handleRealtimeSubError(error, '초대를 불러오지 못했습니다.'));
+  }, [accountReady, uid, handleRealtimeSubError]);
+
+  useEffect(() => {
+    if (!invitePickerOpen) return;
+    const subscriptions = invitationFriends.map(({ id }) => subscribeFriendPresence(id, (seenAt) => {
+      setFriendPresence((previous) => ({ ...previous, [id]: seenAt }));
+      setInvitationClock(Date.now());
+    }));
+    return () => subscriptions.forEach((unsubscribe) => unsubscribe());
+  }, [invitePickerOpen, invitationFriends]);
+
+  useEffect(() => {
+    if (!invitePickerOpen && incomingInvitations.length === 0) return;
+    const timer = window.setInterval(() => setInvitationClock(Date.now()), 4000);
+    return () => window.clearInterval(timer);
+  }, [invitePickerOpen, incomingInvitations.length]);
+
+  useEffect(() => {
+    if (!invitationNotice) return;
+    const timer = window.setTimeout(() => setInvitationNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [invitationNotice]);
+
+  const incomingInvitation = incomingInvitations.find((invitation) => (
+    invitationClock - invitation.createdAt < INVITATION_WINDOW_MS
+  ));
 
   // 8. Real-time Firestore room list, active room, spectated match & chat subscriptions
   useEffect(() => {
@@ -1037,6 +1102,10 @@ export default function App() {
       uid,
       (room, fromServer) => {
         const isMember = room?.seats.some((seat) => seat.isMe) || room?.spectators.some((person) => person.isMe);
+        if (fromServer && !room) {
+          if (stopRoomChatRef.current?.roomId === activeRoomId) stopRoomChatRef.current.unsubscribe();
+          setRooms((current) => current.filter((item) => item.id !== activeRoomId));
+        }
         if (fromServer && !isMember && !activeMatchIdRef.current && !completedViewRef.current) {
           if (stopRoomChatRef.current?.roomId === activeRoomId) stopRoomChatRef.current.unsubscribe();
           setActiveRoomDoc(null);
@@ -1682,7 +1751,7 @@ export default function App() {
   const handleBackToWaiting = useCallback(() => {
     sound.play('click');
     if (completedView) {
-      const targetRoomId = completedView.match.roomId ?? null;
+      const targetRoomId = activeRoom?.id === completedView.match.roomId ? activeRoom?.id ?? null : null;
       setCompletedView(null);
       setActiveRoomId(targetRoomId);
       return;
@@ -1692,19 +1761,48 @@ export default function App() {
     }
   }, [completedView, activeRoom, handleLeaveOrExit]);
 
-  const handleCopyInvite = useCallback(() => {
-    if (!inviteRoomId) return;
+  const handleOpenInvitePicker = useCallback(() => {
+    if (!invitationRoom) return;
     sound.play('click');
-    const url = buildInviteUrl(inviteRoomId);
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard
-        .writeText(url)
-        .then(() => showToast('초대링크를 복사했습니다'))
-        .catch(() => showToast('링크 복사에 실패했습니다. 브라우저 권한을 확인해 주세요.'));
+    setFriendPresence({});
+    setInvitationClock(Date.now());
+    setInvitePickerOpen(true);
+  }, [invitationRoom]);
+
+  const handleSendRoomInvitations = useCallback(async (ids: string[]) => {
+    if (!uid || !invitationRoom) return;
+    const sender = { id: uid, nickname: profileRef.current.nickname };
+    const results = await Promise.allSettled(ids.map((id) => sendRoomInvitation(invitationRoom, sender, id)));
+    const sent = results.filter((result) => result.status === 'fulfilled').length;
+    if (sent > 0) {
+      setInvitePickerOpen(false);
+      setInvitationNotice(sent === ids.length ? `${sent}명에게 초대를 보냈습니다.`
+        : `${sent}명에게 초대를 보냈습니다. 일부 친구에게 전송하지 못했습니다.`);
     } else {
-      showToast('이 브라우저에서는 자동 복사를 지원하지 않습니다.');
+      setInvitationNotice('초대를 보내지 못했습니다. 친구의 접속 상태를 확인해 주세요.');
     }
-  }, [inviteRoomId, showToast]);
+  }, [uid, invitationRoom]);
+
+  const handleRoomInvitation = useCallback(async (invitation: RoomInvitation, accept: boolean) => {
+    if (!uid || invitationBusy) return;
+    if (accept && activeMatchIdRef.current) {
+      showToast('진행 중인 게임을 마친 뒤 초대에 응답해 주세요.');
+      return;
+    }
+    setInvitationBusy(true);
+    try {
+      if (accept) {
+        const room = await fetchRoomOnce(invitation.roomId, uid);
+        if (room) handleJoinRoom(room, room.status === 'playing');
+        else showToast('이미 종료된 방입니다.');
+      }
+      await dismissRoomInvitation(uid, invitation.id);
+    } catch (error) {
+      showMatchActionError(error, '초대를 처리하지 못했습니다. 다시 시도해 주세요.');
+    } finally {
+      setInvitationBusy(false);
+    }
+  }, [uid, invitationBusy, handleJoinRoom, showToast, showMatchActionError]);
 
   // Normal match finish helper (computes stats atomically from fresh Firestore account doc)
   const finishPersistedMatch = useCallback(
@@ -2387,6 +2485,9 @@ export default function App() {
   );
 
   const renderedPersistedMatch = isInPersistedMatch ? activeMatch : completedView?.match ?? null;
+  const canRematch = !!renderedPersistedMatch
+    && (!renderedPersistedMatch.roomId || activeRoom?.id === renderedPersistedMatch.roomId)
+    && (!isMultiplayerMatch(renderedPersistedMatch) || renderedPersistedMatch.ownerId === uid);
   const renderedPersistedSeats = isInPersistedMatch
     ? persistedSeats
     : completedView?.seats ?? [];
@@ -2575,13 +2676,13 @@ export default function App() {
                     </button>
                   )}
 
-                  {inviteRoomId && (
+                  {invitationRoom?.status === 'playing' && (
                     <button
                       type="button"
-                      onClick={handleCopyInvite}
+                      onClick={handleOpenInvitePicker}
                       className="px-btn h-8 px-2.5 text-xs font-bold whitespace-nowrap inline-flex items-center"
                     >
-                      초대 링크
+                      친구 초대
                     </button>
                   )}
 
@@ -2776,7 +2877,7 @@ export default function App() {
                           seats={renderedPersistedSeats}
                           isSpectator={!renderedPersistedSeats.some((s) => s.isMe)}
                           canRunBots={isOwnerControlling}
-                          canRematch={!isMultiplayerMatch(renderedPersistedMatch) || renderedPersistedMatch.ownerId === uid}
+                          canRematch={canRematch}
                           settings={settings}
                           botSpeed={renderedPersistedMatch.botSpeed ?? 'normal'}
                           initialState={renderedPersistedMatch.gameState as SerializedDaifugoState}
@@ -2821,7 +2922,7 @@ export default function App() {
                           seats={renderedPersistedSeats}
                           isSpectator={!renderedPersistedSeats.some((s) => s.isMe)}
                           canRunBots={isOwnerControlling}
-                          canRematch={!isMultiplayerMatch(renderedPersistedMatch) || renderedPersistedMatch.ownerId === uid}
+                          canRematch={canRematch}
                           settings={settings}
                           botSpeed={renderedPersistedMatch.botSpeed ?? 'normal'}
                           initialState={renderedPersistedMatch.gameState as SerializedDoudizhuState}
@@ -2866,7 +2967,7 @@ export default function App() {
                           seats={renderedPersistedSeats}
                           isSpectator={!renderedPersistedSeats.some((s) => s.isMe)}
                           canRunBots={isOwnerControlling}
-                          canRematch={!isMultiplayerMatch(renderedPersistedMatch) || renderedPersistedMatch.ownerId === uid}
+                          canRematch={canRematch}
                           settings={settings}
                           botSpeed={renderedPersistedMatch.botSpeed ?? 'normal'}
                           initialState={renderedPersistedMatch.gameState as SerializedOneCardState}
@@ -2910,7 +3011,7 @@ export default function App() {
                           seats={renderedPersistedSeats}
                           isSpectator={!renderedPersistedSeats.some((s) => s.isMe)}
                           canRunBots={isOwnerControlling}
-                          canRematch={!isMultiplayerMatch(renderedPersistedMatch) || renderedPersistedMatch.ownerId === uid}
+                          canRematch={canRematch}
                           settings={settings}
                           botSpeed={renderedPersistedMatch.botSpeed ?? 'normal'}
                           initialState={renderedPersistedMatch.gameState as SerializedYachtState}
@@ -2953,7 +3054,7 @@ export default function App() {
                           onToggleSpectator={handleToggleSpectator}
                           onChangeBotSpeed={handleChangeRoomBotSpeed}
                           onStartGame={handleStartGame}
-                          onCopyInvite={handleCopyInvite}
+                          onInviteFriends={handleOpenInvitePicker}
                           onOpenRules={() => setRulesGame(activeRoom.game)}
                           onLeave={handleLeaveOrExit}
                         />
@@ -3181,6 +3282,26 @@ export default function App() {
           onResetStats={handleResetStats}
           onSignOut={handleSignOut}
           onClose={() => setProfileOpen(false)}
+        />
+      )}
+
+      {invitePickerOpen && invitationRoom && (
+        <InviteFriendsModal
+          friends={invitationFriends.map((friend) => ({
+            ...friend, online: invitationClock - (friendPresence[friend.id] ?? 0) < ONLINE_WINDOW_MS,
+          }))}
+          onClose={() => setInvitePickerOpen(false)}
+          onSend={handleSendRoomInvitations}
+        />
+      )}
+      {accountReady && uid && (
+        <RoomInvitationPopups
+          invitation={incomingInvitation}
+          notice={invitationNotice}
+          busy={invitationBusy}
+          onAccept={() => { if (incomingInvitation) void handleRoomInvitation(incomingInvitation, true); }}
+          onDismiss={() => { if (incomingInvitation) void handleRoomInvitation(incomingInvitation, false); }}
+          onCloseNotice={() => setInvitationNotice(null)}
         />
       )}
 

@@ -1068,6 +1068,45 @@ service cloud.firestore {
         );
     }
 
+    function isAcceptedFriend(otherId) {
+      let uid = request.auth.uid;
+      let friendshipId = uid < otherId ? uid + '_' + otherId : otherId + '_' + uid;
+      let friendship = get(/databases/$(database)/documents/friendships/$(friendshipId)).data;
+      return uid in friendship.users && otherId in friendship.users && friendship.status == 'accepted';
+    }
+
+    function isValidRoomInvitation(recipientId, invitationId) {
+      let data = request.resource.data;
+      let uid = request.auth.uid;
+      let room = get(/databases/$(database)/documents/rooms/$(data.roomId)).data;
+      let presence = get(/databases/$(database)/documents/onlinePresence/$(recipientId)).data;
+      return data.keys().hasOnly(['roomId', 'roomTitle', 'senderId', 'senderName', 'createdAt'])
+        && isValidId(data.roomId) && data.senderId == uid
+        && invitationId == data.roomId + '_' + uid
+        && data.senderName == get(/databases/$(database)/documents/users/$(uid)).data.nickname
+        && data.createdAt == request.time
+        && presence.seenAt is timestamp && presence.seenAt >= request.time - duration.value(90, 's')
+        && isAcceptedFriend(recipientId)
+        && isRoomMemberData(room, uid)
+        && room.isPublic == true && data.roomTitle == room.title
+        && (room.status == 'waiting' || (room.status == 'playing' && room.allowSpectators));
+    }
+
+    match /onlinePresence/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId)
+        && (request.auth.uid == userId || isAcceptedFriend(userId));
+      allow create, update: if isOwner(userId) && incoming().keys().hasOnly(['seenAt'])
+        && incoming().seenAt == request.time;
+      allow delete: if isOwner(userId);
+    }
+
+    match /roomInvites/{recipientId}/inbox/{invitationId} {
+      allow read, delete: if isOwner(recipientId);
+      allow create, update: if isVerifiedUser() && recipientId != request.auth.uid
+        && isValidId(recipientId) && isValidId(invitationId)
+        && isValidRoomInvitation(recipientId, invitationId);
+    }
+
     match /friendships/{friendshipId} {
       allow get: if isVerifiedUser() && isValidId(friendshipId)
         && (resource == null || request.auth.uid in existing().users);

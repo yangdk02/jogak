@@ -31,7 +31,7 @@ import { BotSpeedSelect } from './BotSpeedSelect';
 import { AvatarScene } from './AvatarScene';
 import { AvatarWardrobe } from './AvatarWardrobe';
 
-function PixelModal({
+export function PixelModal({
   title,
   onClose,
   children,

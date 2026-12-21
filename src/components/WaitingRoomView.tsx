@@ -13,7 +13,7 @@ interface WaitingRoomViewProps {
   onToggleSpectator: () => void;
   onChangeBotSpeed?: (speed: BotSpeed) => void;
   onStartGame: () => void;
-  onCopyInvite: () => void;
+  onInviteFriends: () => void;
   onOpenRules: () => void;
   onLeave: () => void;
 }
@@ -27,7 +27,7 @@ export function WaitingRoomView({
   onToggleSpectator,
   onChangeBotSpeed,
   onStartGame,
-  onCopyInvite,
+  onInviteFriends,
   onOpenRules,
   onLeave,
 }: WaitingRoomViewProps) {
@@ -72,7 +72,7 @@ export function WaitingRoomView({
             <p className="text-xs text-[#446A8F] mt-1">
               {room.seats.length < meta.minPlayers
                 ? isRoomHost
-                  ? `최소 ${meta.minPlayers}명이 필요합니다. 초대 링크를 공유하거나 빈 자리에 봇을 추가해 보세요.`
+                  ? `최소 ${meta.minPlayers}명이 필요합니다. 친구를 초대하거나 빈 자리에 봇을 추가해 보세요.`
                   : `최소 ${meta.minPlayers}명이 필요합니다. 다른 참가자를 기다리고 있어요.`
                 : !canStart
                   ? '모든 참여자가 준비 완료되면 게임을 시작할 수 있어요.'
@@ -88,10 +88,10 @@ export function WaitingRoomView({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={onCopyInvite}
+            onClick={onInviteFriends}
             className="px-btn-primary h-9 px-3 text-xs font-bold whitespace-nowrap"
           >
-            초대 링크 복사
+            친구 초대
           </button>
           <button
             type="button"

@@ -292,6 +292,28 @@ export async function runDirtyDozenSuite() {
     createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
   }));
 
+  const inviteRef = doc(alice, 'roomInvites', 'bob', 'inbox', 'room_mp1_alice');
+  const invite = {
+    roomId: 'room_mp1', roomTitle: '친구 요트 방', senderId: 'alice', senderName: '하늘조각',
+    createdAt: serverTimestamp(),
+  };
+  await assertSucceeds(setDoc(doc(bob, 'onlinePresence', 'bob'), { seenAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(alice, 'onlinePresence', 'bob'), { seenAt: serverTimestamp() }));
+  await assertFails(setDoc(inviteRef, invite));
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const seed = context.firestore();
+    await setDoc(doc(seed, 'friendships', 'alice_bob'), { users: ['alice', 'bob'], status: 'accepted' });
+    await updateDoc(doc(seed, 'onlinePresence', 'bob'), { seenAt: new Date(Date.now() - 120_000) });
+  });
+  await assertFails(setDoc(inviteRef, invite));
+  await assertSucceeds(setDoc(doc(bob, 'onlinePresence', 'bob'), { seenAt: serverTimestamp() }));
+  await assertSucceeds(getDoc(doc(alice, 'onlinePresence', 'bob')));
+  await assertFails(getDoc(doc(charlie, 'onlinePresence', 'bob')));
+  await assertSucceeds(setDoc(inviteRef, invite));
+  await assertFails(getDoc(inviteRef));
+  await assertSucceeds(getDocs(collection(bob, 'roomInvites', 'bob', 'inbox')));
+  await assertSucceeds(deleteDoc(doc(bob, 'roomInvites', 'bob', 'inbox', 'room_mp1_alice')));
+
   // Non-member cannot read or write room messages
   await assertFails(getDocs(query(collection(charlie, 'rooms', 'room_mp1', 'messages'), limit(60))));
   await assertFails(setDoc(doc(charlie, 'rooms', 'room_mp1', 'messages', 'm_out'), {
