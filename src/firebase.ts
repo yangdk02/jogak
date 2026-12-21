@@ -3,26 +3,33 @@ import { connectAuthEmulator, getAuth, GoogleAuthProvider } from 'firebase/auth'
 import { connectFirestoreEmulator, doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
-
 const useEmulator =
   import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true' &&
   typeof window !== 'undefined' &&
   (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
+const emulatorProjectId = import.meta.env.VITE_FIREBASE_EMULATOR_PROJECT_ID || 'demo-jogak';
+const app = initializeApp(useEmulator ? {
+  projectId: emulatorProjectId,
+  apiKey: `${emulatorProjectId}-key`,
+  authDomain: `${emulatorProjectId}.firebaseapp.com`,
+} : firebaseConfig);
+export const db = useEmulator ? getFirestore(app) : getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(app);
+
 if (useEmulator) {
-  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
-  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  const authPort = Number(import.meta.env.VITE_FIREBASE_EMULATOR_AUTH_PORT || 9099);
+  const firestorePort = Number(import.meta.env.VITE_FIREBASE_EMULATOR_FIRESTORE_PORT || 8080);
+  connectAuthEmulator(auth, `http://127.0.0.1:${authPort}`, { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', firestorePort);
 }
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const FIREBASE_CONFIG_META = {
-  projectId: firebaseConfig.projectId,
-  databaseId: firebaseConfig.firestoreDatabaseId,
+  projectId: useEmulator ? emulatorProjectId : firebaseConfig.projectId,
+  databaseId: useEmulator ? '(default)' : firebaseConfig.firestoreDatabaseId,
   useEmulator,
 };
 

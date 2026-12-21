@@ -38,6 +38,7 @@ import {
   MatchDoc,
   MatchEndReason,
   MatchStatus,
+  MatchStartOptions,
   MAX_WEEKLY_CANCEL_PROPOSALS,
   ParticipantOutcome,
   remainingCancelProposals,
@@ -271,7 +272,7 @@ export async function startMatchTransaction(params: {
   maxPlayers: number;
   seats: RoomSeat[];
   initialGameState?: SerializedGameState;
-  options?: { roundNumber?: number; prevClasses?: Record<string, string>; gameId?: number };
+  options?: MatchStartOptions;
   controllerId: string;
   botSpeed: BotSpeed;
   requireAllReady?: boolean;
@@ -471,6 +472,7 @@ export async function saveMatchState(
       const turnSeat = match.seats[match.gameState.turnIndex];
       const isMyTurnHuman = Boolean(turnSeat && !turnSeat.isBot && turnSeat.id === uid);
       if (!isOwner && !isMyTurnHuman) return null;
+      if (!isOwner && match.game !== 'yacht' && match.gameState.phase === 'summary') return null;
 
       const revision = clampInt(match.revision + 1, 0, 1000000);
       tx.update(matchRef, { gameState, revision, updatedAt: serverTimestamp() });
@@ -515,18 +517,17 @@ export async function updateMatchBotSpeed(
       if (match.controllerId !== controllerId) return false;
       const roomRef = match.roomId ? doc(db, 'rooms', match.roomId) : null;
       const roomSnap = roomRef ? await tx.get(roomRef) : null;
+      if (roomRef && (!roomSnap?.exists() || roomSnap.data().hostId !== uid ||
+          roomSnap.data().activeMatchId !== matchId)) return false;
       tx.update(matchRef, {
         botSpeed: cleanSpeed,
         updatedAt: serverTimestamp(),
       });
-      if (roomRef && roomSnap?.exists()) {
-        const roomData = roomSnap.data() as RoomDoc;
-        if (roomData.hostId === uid) {
-          tx.update(roomRef, {
-            botSpeed: cleanSpeed,
-            updatedAt: serverTimestamp(),
-          });
-        }
+      if (roomRef) {
+        tx.update(roomRef, {
+          botSpeed: cleanSpeed,
+          updatedAt: serverTimestamp(),
+        });
       }
       return true;
     });

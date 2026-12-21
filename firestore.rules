@@ -40,13 +40,8 @@ service cloud.firestore {
       return val is int && val >= 0 && val <= maxVal;
     }
 
-    function isValidDie(val) {
-      return val is int && val >= 1 && val <= 6;
-    }
-
     function isValidAvatar(avatar) {
-      return avatar is string && avatar.size() >= 1 && avatar.size() <= 16
-        && avatar in ['cat', 'dog', 'rabbit', 'bear', 'penguin', 'fox'];
+      return avatar in ['cat', 'dog', 'rabbit', 'bear', 'penguin', 'fox'];
     }
 
     function isValidGame(game) {
@@ -55,8 +50,7 @@ service cloud.firestore {
     }
 
     function isValidBotSpeed(speed) {
-      return speed is string && speed.size() >= 1 && speed.size() <= 16
-        && speed in ['fast', 'normal', 'slow'];
+      return speed in ['fast', 'normal', 'slow'];
     }
 
     function isValidSettings(s) {
@@ -173,10 +167,10 @@ service cloud.firestore {
     }
 
     function isValidSeat(seat) {
+      let keys = seat.keys();
       return seat is map
-        && seat.keys().hasAll(['id', 'nickname', 'avatar', 'isBot', 'isHost', 'isReady'])
-        && seat.keys().hasOnly(['id', 'nickname', 'avatar', 'isBot', 'isHost', 'isReady', 'avatarStyle'])
-        && (!seat.keys().hasAny(['avatarStyle']) || isValidAvatarStyle(seat.avatarStyle))
+        && keys.hasOnly(['id', 'nickname', 'avatar', 'isBot', 'isHost', 'isReady', 'avatarStyle'])
+        && (!keys.hasAny(['avatarStyle']) || isValidAvatarStyle(seat.avatarStyle))
         && isValidId(seat.id)
         && seat.nickname is string && seat.nickname.size() >= 1 && seat.nickname.size() <= 20
         && isValidAvatar(seat.avatar)
@@ -257,61 +251,90 @@ service cloud.firestore {
       );
     }
 
+    function isValidDaifugoState(gs) {
+      let keys = gs.keys();
+      let scores = gs.get('scores', []);
+      return gs.size() == (keys.hasAny(['scores']) ? 12 : 11)
+        && keys.hasOnly(['roundNumber', 'hands', 'turnIndex', 'pile', 'passed', 'finishOrder', 'reversed', 'revolutionsByMe', 'lastAction', 'phase', 'classes', 'scores'])
+        && isNonNegInt(gs.roundNumber, 1000)
+        && gs.hands is map && gs.hands.size() >= 3
+        && gs.hands.keys().hasOnly(['0', '1', '2', '3', '4', '5'])
+        && isNonNegInt(gs.turnIndex, 5)
+        && (gs.pile == null || (gs.pile is map && gs.pile.size() <= 8))
+        && gs.passed is list && gs.passed.size() >= 3 && gs.passed.size() <= 6 && gs.passed[0] is bool
+        && gs.finishOrder is list && gs.finishOrder.size() <= 6
+        && gs.reversed is bool
+        && isNonNegInt(gs.revolutionsByMe, 50)
+        && gs.lastAction is list && gs.lastAction.size() >= 3 && gs.lastAction.size() <= 6 && gs.lastAction[0] is string && gs.lastAction[0].size() <= 40
+        && gs.phase in ['playing', 'summary']
+        && gs.classes is map && gs.classes.size() <= 6
+        && (!keys.hasAny(['scores']) || (scores is list && scores.size() == gs.hands.size()
+          && scores.hasOnly([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23])));
+    }
+
+    function isValidDoudizhuSeries(series) {
+      let wins = series.wins;
+      let landlordGames = series.landlordGames;
+      let landlordWins = series.landlordWins;
+      return series is map && series.size() == 5
+        && series.keys().hasOnly(['round', 'limit', 'wins', 'landlordGames', 'landlordWins'])
+        && series.limit in [3, 6, 9, 12] && series.round is int && series.round >= 1 && series.round <= series.limit
+        && wins.size() == 3 && landlordGames.size() == 3 && landlordWins.size() == 3
+        && wins.concat(landlordGames).concat(landlordWins).hasOnly([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    }
+
+    function isValidDoudizhuState(gs) {
+      let keys = gs.keys();
+      let hands = gs.hands;
+      let highBidder = gs.highBidder;
+      let landlord = gs.landlordIndex;
+      let action = gs.lastAction;
+      return gs.size() == (keys.hasAny(['series']) ? 17 : 16)
+        && keys.hasOnly(['gameId', 'phase', 'hands', 'kitty', 'turnIndex', 'bids', 'highBid', 'highBidder', 'bidCount', 'landlordIndex', 'multiplier', 'pile', 'passStreak', 'lastAction', 'bombsByMe', 'winnerIndex', 'series'])
+        && isNonNegInt(gs.gameId, 10000)
+        && gs.phase in ['bidding', 'playing', 'summary']
+        && hands is map && hands.size() == 3 && hands.keys().hasOnly(['0', '1', '2'])
+        && gs.kitty is list && gs.kitty.size() == 3
+        && isNonNegInt(gs.turnIndex, 2)
+        && gs.bids is list && gs.bids.size() == 3
+        && isNonNegInt(gs.highBid, 3)
+        && highBidder is int && highBidder in [-1, 0, 1, 2]
+        && isNonNegInt(gs.bidCount, 3)
+        && landlord is int && landlord in [-1, 0, 1, 2]
+        && gs.multiplier is int && gs.multiplier >= 1 && gs.multiplier <= 1048576
+        && (gs.pile == null || (gs.pile is map && gs.pile.size() <= 8))
+        && isNonNegInt(gs.passStreak, 3)
+        && action is list && action.size() == 3 && action[0] is string && action[0].size() <= 40
+        && isNonNegInt(gs.bombsByMe, 20)
+        && (gs.winnerIndex == null || isNonNegInt(gs.winnerIndex, 2))
+        && (!keys.hasAny(['series']) || isValidDoudizhuSeries(gs.series));
+    }
+
+    function isValidYachtState(gs) {
+      let dice = gs.dice;
+      let rollMask = gs.selectedToRoll;
+      let sheets = gs.sheets;
+      return gs.size() == 10
+        && gs.keys().hasOnly(['gameId', 'phase', 'round', 'turnIndex', 'dice', 'selectedToRoll', 'rollsLeft', 'hasRolled', 'sheets', 'lastPick'])
+        && isNonNegInt(gs.gameId, 10000)
+        && gs.phase in ['playing', 'summary']
+        && gs.round is int && gs.round >= 1 && gs.round <= 12
+        && isNonNegInt(gs.turnIndex, 5)
+        && dice is list && dice.size() == 5 && dice.hasOnly([1, 2, 3, 4, 5, 6])
+        && dice[0] is int && dice[1] is int && dice[2] is int && dice[3] is int && dice[4] is int
+        && rollMask is list && rollMask.size() == 5 && rollMask.hasOnly([true, false])
+        && isNonNegInt(gs.rollsLeft, 3)
+        && gs.hasRolled is bool
+        && sheets is list && sheets.size() <= 6
+        && gs.turnIndex < sheets.size() && sheets[0] is map
+        && (gs.lastPick == null || (gs.lastPick is map && gs.lastPick.size() <= 4));
+    }
+
     function isValidGameState(game, gs) {
-      return gs is map && (
-        (game == 'daifugo'
-          && gs.keys().hasAll(['roundNumber', 'hands', 'turnIndex', 'pile', 'passed', 'finishOrder', 'reversed', 'revolutionsByMe', 'lastAction', 'phase', 'classes'])
-          && gs.keys().hasOnly(['roundNumber', 'hands', 'turnIndex', 'pile', 'passed', 'finishOrder', 'reversed', 'revolutionsByMe', 'lastAction', 'phase', 'classes'])
-          && isNonNegInt(gs.roundNumber, 1000)
-          && gs.hands is map && gs.hands.keys().size() >= 3 && gs.hands.keys().size() <= 6
-          && gs.hands.keys().hasOnly(['0', '1', '2', '3', '4', '5'])
-          && isNonNegInt(gs.turnIndex, 5)
-          && (gs.pile == null || (gs.pile is map && gs.pile.keys().size() <= 8))
-          && gs.passed is list && gs.passed.size() >= 3 && gs.passed.size() <= 6 && gs.passed[0] is bool
-          && gs.finishOrder is list && gs.finishOrder.size() <= 6
-          && gs.reversed is bool
-          && isNonNegInt(gs.revolutionsByMe, 50)
-          && gs.lastAction is list && gs.lastAction.size() >= 3 && gs.lastAction.size() <= 6 && gs.lastAction[0] is string && gs.lastAction[0].size() <= 40
-          && gs.phase is string && gs.phase.size() <= 16 && gs.phase in ['playing', 'summary']
-          && gs.classes is map && gs.classes.keys().size() <= 6)
-        ||
-        (game == 'doudizhu'
-          && gs.keys().hasAll(['gameId', 'phase', 'hands', 'kitty', 'turnIndex', 'bids', 'highBid', 'highBidder', 'bidCount', 'landlordIndex', 'multiplier', 'pile', 'passStreak', 'lastAction', 'bombsByMe', 'winnerIndex'])
-          && gs.keys().hasOnly(['gameId', 'phase', 'hands', 'kitty', 'turnIndex', 'bids', 'highBid', 'highBidder', 'bidCount', 'landlordIndex', 'multiplier', 'pile', 'passStreak', 'lastAction', 'bombsByMe', 'winnerIndex'])
-          && isNonNegInt(gs.gameId, 10000)
-          && gs.phase is string && gs.phase.size() <= 16 && gs.phase in ['bidding', 'playing', 'summary']
-          && gs.hands is map && gs.hands.keys().hasAll(['0', '1', '2']) && gs.hands.keys().hasOnly(['0', '1', '2'])
-          && gs.kitty is list && gs.kitty.size() == 3
-          && isNonNegInt(gs.turnIndex, 2)
-          && gs.bids is list && gs.bids.size() == 3
-          && isNonNegInt(gs.highBid, 3)
-          && gs.highBidder is int && gs.highBidder >= -1 && gs.highBidder <= 2
-          && isNonNegInt(gs.bidCount, 3)
-          && gs.landlordIndex is int && gs.landlordIndex >= -1 && gs.landlordIndex <= 2
-          && gs.multiplier is int && gs.multiplier >= 1 && gs.multiplier <= 1048576
-          && (gs.pile == null || (gs.pile is map && gs.pile.keys().size() <= 8))
-          && isNonNegInt(gs.passStreak, 3)
-          && gs.lastAction is list && gs.lastAction.size() == 3 && gs.lastAction[0] is string && gs.lastAction[0].size() <= 40
-          && isNonNegInt(gs.bombsByMe, 20)
-          && (gs.winnerIndex == null || isNonNegInt(gs.winnerIndex, 2)))
-        ||
-        (game == 'yacht'
-          && gs.keys().hasAll(['gameId', 'phase', 'round', 'turnIndex', 'dice', 'selectedToRoll', 'rollsLeft', 'hasRolled', 'sheets', 'lastPick'])
-          && gs.keys().hasOnly(['gameId', 'phase', 'round', 'turnIndex', 'dice', 'selectedToRoll', 'rollsLeft', 'hasRolled', 'sheets', 'lastPick'])
-          && isNonNegInt(gs.gameId, 10000)
-          && gs.phase is string && gs.phase.size() <= 16 && gs.phase in ['playing', 'summary']
-          && gs.round is int && gs.round >= 1 && gs.round <= 12
-          && isNonNegInt(gs.turnIndex, 5)
-          && gs.dice is list && gs.dice.size() == 5
-          && isValidDie(gs.dice[0]) && isValidDie(gs.dice[1]) && isValidDie(gs.dice[2]) && isValidDie(gs.dice[3]) && isValidDie(gs.dice[4])
-          && gs.selectedToRoll is list && gs.selectedToRoll.size() == 5
-          && gs.selectedToRoll[0] is bool && gs.selectedToRoll[1] is bool && gs.selectedToRoll[2] is bool && gs.selectedToRoll[3] is bool && gs.selectedToRoll[4] is bool
-          && isNonNegInt(gs.rollsLeft, 3)
-          && gs.hasRolled is bool
-          && gs.sheets is list && gs.sheets.size() >= 1 && gs.sheets.size() <= 6
-          && gs.turnIndex < gs.sheets.size() && gs.sheets[0] is map
-          && (gs.lastPick == null || (gs.lastPick is map && gs.lastPick.keys().size() <= 4)))
-      );
+      // Select one validator to stay within Firestore's expression limit.
+      return gs is map && (game == 'yacht' ? isValidYachtState(gs)
+        : game == 'daifugo' ? isValidDaifugoState(gs)
+        : game == 'doudizhu' && isValidDoudizhuState(gs));
     }
 
     function isValidControllerId(controllerId) {
@@ -320,45 +343,53 @@ service cloud.firestore {
     }
 
     function isValidRoomLinkDocs(matchId, data, roomBefore, roomAfter) {
+      let ids = data.get('participantIds', []);
       return roomBefore.hostId == request.auth.uid
         && roomBefore.status == 'waiting'
         && roomBefore.get('activeMatchId', null) == null
         && roomAfter.status == 'playing'
         && roomAfter.activeMatchId == matchId
+        && (data.seats == roomBefore.seats || isValidMatchSeats(data.seats))
         && (
           !data.keys().hasAny(['participantIds'])
           || (
-            data.participantIds is list
+            ids is list && ids.size() <= 6 && ids.hasAny([request.auth.uid])
             && roomBefore.participantIds is list
-            && data.participantIds.toSet().hasOnly(roomBefore.participantIds.toSet().union([request.auth.uid].toSet()))
+            && ids.toSet().hasOnly(roomBefore.participantIds.toSet().union([request.auth.uid].toSet()))
           )
         );
     }
 
     function isValidRoomLinkOnCreate(matchId, data) {
       let roomPath = /databases/$(database)/documents/rooms/$(data.roomId);
-      return exists(roomPath)
-        && isValidRoomLinkDocs(matchId, data, get(roomPath).data, getAfter(roomPath).data);
+      return isValidRoomLinkDocs(matchId, data, get(roomPath).data, getAfter(roomPath).data);
+    }
+
+    function isValidMatchSeats(seats) {
+      return isValidSeat(seats[0]) && (seats.size() == 1 || isValidSeat(seats[seats.size() - 1]));
     }
 
     function isValidNewMatch(matchId) {
       let data = request.resource.data;
       let user = /databases/$(database)/documents/users/$(request.auth.uid);
-      return data.keys().hasAll(['matchId', 'ownerId', 'roomCode', 'roomTitle', 'game', 'maxPlayers', 'status', 'endReason', 'controllerId', 'revision', 'seats', 'gameState', 'cancelProposal', 'cancelAttempts', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['matchId', 'ownerId', 'roomCode', 'roomTitle', 'game', 'maxPlayers', 'status', 'endReason', 'controllerId', 'revision', 'seats', 'gameState', 'cancelProposal', 'cancelAttempts', 'createdAt', 'updatedAt', 'botSpeed', 'roomId', 'participantIds'])
-        && (!data.keys().hasAny(['botSpeed']) || isValidBotSpeed(data.botSpeed))
-        && data.matchId == matchId && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+      let keys = data.keys();
+      let linked = keys.hasAny(['roomId']);
+      let roomCode = data.roomCode;
+      let roomTitle = data.roomTitle;
+      return keys.hasOnly(['matchId', 'ownerId', 'roomCode', 'roomTitle', 'game', 'maxPlayers', 'status', 'endReason', 'controllerId', 'revision', 'seats', 'gameState', 'cancelProposal', 'cancelAttempts', 'createdAt', 'updatedAt', 'botSpeed', 'roomId', 'participantIds'])
+        && (!keys.hasAny(['botSpeed']) || isValidBotSpeed(data.botSpeed))
+        && data.matchId == matchId && data.ownerId == request.auth.uid
         && data.status == 'playing' && data.endReason == null
         && data.revision is int && data.revision == 0
         && data.cancelAttempts is int && data.cancelAttempts == 0 && data.cancelProposal == null
         && data.createdAt == request.time && data.updatedAt == request.time
-        && data.roomCode is string && data.roomCode.size() >= 1 && data.roomCode.size() <= 12
-        && data.roomTitle is string && data.roomTitle.size() >= 1 && data.roomTitle.size() <= 40
+        && roomCode is string && roomCode.size() >= 1 && roomCode.size() <= 12
+        && roomTitle is string && roomTitle.size() >= 1 && roomTitle.size() <= 40
         && data.maxPlayers is int && data.maxPlayers >= 1 && data.maxPlayers <= 6
         && isValidControllerId(data.controllerId)
-        && data.seats is list && data.seats.size() >= 1 && data.seats.size() <= 6 && isValidSeat(data.seats[0]) && isValidSeat(data.seats[data.seats.size() - 1])
+        && data.seats is list && data.seats.size() >= 1 && data.seats.size() <= 6
         && (
-          !data.keys().hasAny(['participantIds'])
+          linked || !keys.hasAny(['participantIds'])
           || (
             data.participantIds is list
             && data.participantIds.size() >= 1 && data.participantIds.size() <= 6
@@ -367,7 +398,8 @@ service cloud.firestore {
             && isValidId(data.participantIds[data.participantIds.size() - 1])
           )
         )
-        && (!data.keys().hasAny(['roomId']) || (isValidId(data.roomId) && isValidRoomLinkOnCreate(matchId, data)))
+        && (linked ? (isValidId(data.roomId) && isValidRoomLinkOnCreate(matchId, data))
+          : isValidMatchSeats(data.seats))
         && exists(user)
         && get(user).data.get('activeMatchId', null) == null
         && getAfter(user).data.activeMatchId == matchId
@@ -464,6 +496,25 @@ service cloud.firestore {
       );
     }
 
+    function isValidCardSeriesConclusion(before, after) {
+      let previous = before.gameState;
+      let result = after.gameState;
+      return !previous.keys().hasAny(['scores', 'series']) || (result.phase == 'summary' && (
+        before.game == 'daifugo'
+          ? result.scores[result.finishOrder[0]] >= before.seats.size() * 3
+          : result.series.limit == previous.series.limit && result.series.round == result.series.limit
+      ));
+    }
+
+    function preservesCardSeries(before, after) {
+      let previous = before.gameState;
+      let next = after.gameState;
+      return !previous.keys().hasAny(['scores', 'series']) || (
+        before.game == 'daifugo' ? next.scores.size() == previous.scores.size()
+          : next.series.limit == previous.series.limit
+      );
+    }
+
     function isValidMatchUpdate(matchId) {
       let before = resource.data;
       let after = request.resource.data;
@@ -483,7 +534,9 @@ service cloud.firestore {
               (
                 changed.hasOnly(['gameState', 'revision', 'updatedAt'])
                 && isNonNegInt(after.revision, 1000000) && after.revision >= before.revision
+                && (before.game == 'yacht' || before.gameState.phase != 'summary' || before.ownerId == request.auth.uid)
                 && isValidGameState(before.game, after.gameState)
+                && preservesCardSeries(before, after)
                 && (before.ownerId == request.auth.uid || isCurrentTurnHuman(before, request.auth.uid))
               )
               || (
@@ -502,6 +555,7 @@ service cloud.firestore {
                 && (!changed.hasAny(['forfeitedBy']) || (after.status == 'forfeited' && after.forfeitedBy == request.auth.uid))
                 && (after.status != 'forfeited' || before.ownerId == request.auth.uid || (after.keys().hasAny(['forfeitedBy']) && after.forfeitedBy == request.auth.uid))
                 && (after.status != 'finished' || before.ownerId == request.auth.uid || isCurrentTurnHuman(before, request.auth.uid) || before.gameState.phase == 'summary')
+                && (after.status != 'finished' || isValidCardSeriesConclusion(before, after))
                 && (after.status != 'cancelled' || isValidCancelConclusion(before, after))
                 && (after.endReason != 'solo_cancel' || hasNoOtherHumanSeat(before.seats))
                 && get(user).data.activeMatchId == matchId
@@ -516,7 +570,9 @@ service cloud.firestore {
       let data = request.resource.data;
       return data is map
         && data.keys().hasAll(['roomId', 'code', 'title', 'game', 'maxPlayers', 'status', 'hostId', 'botSpeed', 'allowSpectators', 'isPrivate', 'passwordHash', 'seats', 'participantIds', 'spectators', 'spectatorIds', 'activeMatchId', 'isPublic', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['roomId', 'code', 'title', 'game', 'maxPlayers', 'status', 'hostId', 'botSpeed', 'allowSpectators', 'isPrivate', 'passwordHash', 'seats', 'participantIds', 'spectators', 'spectatorIds', 'activeMatchId', 'isPublic', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['roomId', 'code', 'title', 'game', 'maxPlayers', 'status', 'hostId', 'botSpeed', 'allowSpectators', 'isPrivate', 'passwordHash', 'seats', 'participantIds', 'spectators', 'spectatorIds', 'activeMatchId', 'isPublic', 'createdAt', 'updatedAt', 'lastSeen'])
+        && (!data.keys().hasAny(['lastSeen']) ||
+          (data.lastSeen is map && data.lastSeen.size() == 1 && data.lastSeen[request.auth.uid] == request.time))
         && data.roomId == roomId
         && data.code is string && data.code.size() >= 1 && data.code.size() <= 12
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 32
@@ -531,7 +587,8 @@ service cloud.firestore {
           ? !data.isPrivate
           : (data.isPrivate && data.passwordHash is string && data.passwordHash.size() == 64 && data.passwordHash.matches('^[a-f0-9]{64}$')))
         && data.seats is list && data.seats.size() >= 1 && data.seats.size() <= data.maxPlayers
-        && isValidSeat(data.seats[0]) && isValidSeat(data.seats[data.seats.size() - 1])
+        && isValidSeat(data.seats[0])
+        && (data.seats.size() == 1 || isValidSeat(data.seats[data.seats.size() - 1]))
         && data.seats[0].id == request.auth.uid && data.seats[0].isBot == false && data.seats[0].isHost == true
         && data.participantIds is list && data.participantIds.size() == 1 && data.participantIds[0] == request.auth.uid
         && data.spectators is list && data.spectators.size() == 0
@@ -544,7 +601,8 @@ service cloud.firestore {
 
     function isValidRoomSeatBounds(seats, maxLen) {
       return seats is list && seats.size() <= maxLen
-        && (seats.size() == 0 || (isValidSeat(seats[0]) && isValidSeat(seats[seats.size() - 1])));
+        && (seats.size() == 0 || (isValidSeat(seats[0])
+          && (seats.size() == 1 || isValidSeat(seats[seats.size() - 1]))));
     }
 
     function isValidRoomSpectatorBounds(specs, idList) {
@@ -578,10 +636,7 @@ service cloud.firestore {
         )
         || (
           afterSeats.size() == beforeSeats.size() + 1
-          && afterSeats.hasAll(beforeSeats)
-          && afterSeats[afterSeats.size() - 1].id == request.auth.uid
-          && afterSeats[afterSeats.size() - 1].isBot == false
-          && afterSeats[afterSeats.size() - 1].isHost == false
+          && isValidAppendedSeat(beforeSeats, afterSeats, afterSeats[beforeSeats.size()])
         )
         || (
           afterSeats.size() == beforeSeats.size() - 1
@@ -593,6 +648,11 @@ service cloud.firestore {
           && isSeatNotSelf(afterSeats, 4)
         )
       );
+    }
+
+    function isValidAppendedSeat(beforeSeats, afterSeats, seat) {
+      return afterSeats == beforeSeats.concat([seat])
+        && isValidSeat(seat) && seat.id == request.auth.uid && seat.isBot == false && seat.isHost == false;
     }
 
     function isValidRoomStartMatch(roomId, matchId) {
@@ -613,9 +673,11 @@ service cloud.firestore {
           && isSelfOnlyIdListChange(before.participantIds, after.participantIds, before.maxPlayers)
           && isSelfOnlyIdListChange(before.spectatorIds, after.spectatorIds, 12)
           && (before.allowSpectators || after.spectatorIds.size() <= before.spectatorIds.size())
-          && isValidRoomSeatBounds(after.seats, before.maxPlayers)
+          && after.seats is list && after.seats.size() <= before.maxPlayers
           && isValidRoomSpectatorBounds(after.spectators, after.spectatorIds)
-          && (before.hostId == request.auth.uid || isValidNonHostSeatChange(before.seats, after.seats, before.participantIds, after.participantIds))
+          && (!changed.hasAny(['seats', 'participantIds']) || (before.hostId == request.auth.uid
+            ? isValidRoomSeatBounds(after.seats, before.maxPlayers)
+            : isValidNonHostSeatChange(before.seats, after.seats, before.participantIds, after.participantIds)))
           && after.participantIds.size() + after.spectatorIds.size() >= 1
           && (
             after.hostId == before.hostId
@@ -663,9 +725,20 @@ service cloud.firestore {
       let pSet = before.participantIds.toSet();
       let sSet = before.spectatorIds.toSet();
       return before.status == 'waiting'
-        && before.hostId == request.auth.uid
-        && (pSet.size() == 0 || pSet.hasOnly([request.auth.uid]))
-        && (sSet.size() == 0 || sSet.hasOnly([request.auth.uid]));
+        && ((pSet.size() == 0 && sSet.size() == 0)
+          || (before.hostId == request.auth.uid && pSet.hasOnly([request.auth.uid]) && sSet.hasOnly([request.auth.uid])));
+    }
+
+    function isValidRoomHeartbeat() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let uid = request.auth.uid;
+      let seen = after.lastSeen;
+      return before.status == 'waiting' && before.get('activeMatchId', null) == null
+        && after.diff(before).affectedKeys().hasOnly(['lastSeen'])
+        && (uid in before.participantIds || uid in before.spectatorIds)
+        && seen is map && seen.size() <= 60 && seen[uid] == request.time
+        && seen.diff(before.get('lastSeen', {})).affectedKeys().hasOnly([uid]);
     }
 
     function isValidRoomMessage(data) {
@@ -790,6 +863,13 @@ service cloud.firestore {
       return item is string && item.matches('^(spring|summer|autumn|winter)_(background|outfit|hat|prop|effect)$');
     }
 
+    function doudizhuSeriesWinner(series, seats, userId) {
+      let index = seats[0].id == userId ? 0 : seats[1].id == userId ? 1 : 2;
+      let wins = series.wins;
+      return series.round == series.limit && seats[index].id == userId
+        && wins[index] > wins[(index + 1) % 3] && wins[index] > wins[(index + 2) % 3];
+    }
+
     function avatarPointsMatchWinner(result, userId) {
       let state = result.gameState;
       let account = /databases/$(database)/documents/users/$(userId);
@@ -801,9 +881,10 @@ service cloud.firestore {
           && result.seats[state.finishOrder[0]].id == userId)
         || (result.game == 'doudizhu'
           && result.seats.size() == 3
-          && (result.seats[0].id == userId || result.seats[1].id == userId || result.seats[2].id == userId)
-          && state.landlordIndex >= 0 && state.landlordIndex < 3 && state.winnerIndex != null
-          && ((state.winnerIndex == state.landlordIndex) == (result.seats[state.landlordIndex].id == userId)))
+          && (state.keys().hasAny(['series']) ? doudizhuSeriesWinner(state.series, result.seats, userId)
+            : ((result.seats[0].id == userId || result.seats[1].id == userId || result.seats[2].id == userId)
+              && state.landlordIndex >= 0 && state.landlordIndex < 3 && state.winnerIndex != null
+              && ((state.winnerIndex == state.landlordIndex) == (result.seats[state.landlordIndex].id == userId)))))
         || (result.game == 'yacht'
           && getAfter(account).data.stats.yacht.wins == get(account).data.stats.yacht.wins + 1)
       );
@@ -890,6 +971,7 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && resource.data.isPublic == true;
       allow create: if isVerifiedUser() && isValidId(roomId) && isValidRoomCreate(roomId);
       allow update: if isVerifiedUser() && isValidId(roomId) && isValidRoomUpdate(roomId);
+      allow update: if isVerifiedUser() && isValidId(roomId) && isValidRoomHeartbeat();
       allow delete: if isVerifiedUser() && isValidId(roomId) && (isValidRoomDelete() || isAdmin());
 
       match /messages/{messageId} {

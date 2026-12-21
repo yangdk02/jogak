@@ -414,8 +414,8 @@ export function YachtGame({
     return (
       <tr key={cat.id} className="hover:bg-[#F3F9FF]">
         <td className="py-1.5 pl-2.5 pr-2 border-r border-[#C4DEF6]">
-          <div className="font-bold text-[#163656] leading-tight">{cat.label}</div>
-          <div className="text-[12px] text-[#5B7C9E]">{cat.hint}</div>
+          <div className="truncate font-bold leading-tight text-[#163656]" title={cat.label}>{cat.label}</div>
+          <div className="line-clamp-2 text-[12px] leading-tight text-[#5B7C9E]" title={cat.hint}>{cat.hint}</div>
         </td>
         {players.map((seat, pIdx) => {
           const val = (state.sheets[pIdx] ?? {})[cat.id];
@@ -627,9 +627,9 @@ export function YachtGame({
         </header>
 
         <div className="flex-1 overflow-auto px-scroll">
-          <table className="w-full table-fixed border-collapse text-xs" style={{ minWidth: 112 + players.length * 64 }}>
+          <table className="w-full table-fixed border-collapse text-xs" style={{ minWidth: 144 + players.length * 64 }}>
             <colgroup>
-              <col className="w-28" />
+              <col className={players.length === 1 ? 'w-[64%]' : 'w-36'} />
               {players.map((seat) => <col key={seat.id} />)}
             </colgroup>
             <thead className="sticky top-0 bg-[#E6F3FE] border-b-2 border-[#8BB5DC]">

@@ -34,9 +34,9 @@ export function WaitingRoomView({
   const meta = GAME_META[room.game];
   const mySeat = room.seats.find((s) => s.isMe);
   const mySpectator = room.spectators.find((s) => s.isMe);
-  const isRoomHost = Boolean(
-    mySeat?.isHost || (mySpectator && (!room.hostId || room.hostId === mySpectator.id))
-  );
+  const isRoomHost = room.hostId
+    ? room.hostId === (mySeat?.id ?? mySpectator?.id)
+    : Boolean(mySeat?.isHost);
   const isPrivate = Boolean(room.isPrivate || room.password);
   const canStart = room.seats.length >= meta.minPlayers && room.seats.every((s) => s.isReady || s.isHost);
   const canSwitchToPlayer = isSpectator && room.seats.length < room.maxPlayers;

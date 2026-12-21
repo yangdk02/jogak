@@ -17,6 +17,7 @@ import {
   PasswordModal,
   ProfileModal,
   RulesModal,
+  DoudizhuRoundsModal,
   SettingsModal,
   UserInspectModal,
 } from './components/Modals';
@@ -77,7 +78,6 @@ import {
   buildInviteUrl,
   createRoom,
   fetchRoomOnce,
-  isLocalhostOrigin,
   joinRoom,
   leaveRoom,
   parseInviteRoomIdFromUrl,
@@ -93,12 +93,11 @@ import {
   toggleSpectatorInRoom,
   updateRoomBotSpeed,
 } from './services/roomService';
+import { trackRoomPresence } from './services/roomPresence';
 import {
   AvatarId,
   BotSpeed,
   ChatMessage,
-  DaifugoResultPayload,
-  DoudizhuResultPayload,
   FriendshipItem,
   GAME_META,
   GameRoom,
@@ -117,6 +116,7 @@ import {
   CancelProposal,
   CancelVote,
   describeMatchProgress,
+  computeParticipantOutcome,
   hydrateSeats,
   isMatchParticipant,
   isMultiplayerMatch,
@@ -124,6 +124,7 @@ import {
   CANCEL_WINDOW_MS,
   remainingCancelProposals,
   MatchDoc,
+  MatchStartOptions,
   SerializedDaifugoState,
   SerializedDoudizhuState,
   SerializedGameState,
@@ -131,6 +132,18 @@ import {
   UserAccountDoc,
 } from './types/match';
 import { sound } from './utils/sound';
+
+interface MatchLaunchParams {
+  roomId?: string;
+  roomCode: string;
+  roomTitle: string;
+  game: GameType;
+  maxPlayers: number;
+  seats: RoomSeat[];
+  botSpeed?: BotSpeed;
+  requireAllReady?: boolean;
+  options?: MatchStartOptions;
+}
 
 function createTabId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -188,6 +201,8 @@ export default function App() {
   const [completedView, setCompletedView] = useState<{ match: MatchDoc; seats: RoomSeat[] } | null>(null);
   const [remoteSyncState, setRemoteSyncState] = useState<SerializedGameState | null>(null);
   const [remoteSyncKey, setRemoteSyncKey] = useState(0);
+  const [awaitingSharedMove, setAwaitingSharedMove] = useState<{ matchId: string; revision: number } | null>(null);
+  const [roomChatSubscriptionKey, setRoomChatSubscriptionKey] = useState(0);
   const [dismissedRejectFor, setDismissedRejectFor] = useState<number>(-1);
   const [exitModalOpen, setExitModalOpen] = useState(false);
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
@@ -195,6 +210,7 @@ export default function App() {
   const [quotaClock, setQuotaClock] = useState(Date.now);
   const [exitBusy, setExitBusy] = useState(false);
   const [startingMatch, setStartingMatch] = useState(false);
+  const [doudizhuStart, setDoudizhuStart] = useState<MatchLaunchParams | null>(null);
 
   // Real-time Firestore rooms, chat, and invite deep-link state
   const [rooms, setRooms] = useState<GameRoom[]>([]);
@@ -247,6 +263,7 @@ export default function App() {
   const completedViewRef = useRef<{ match: MatchDoc; seats: RoomSeat[] } | null>(null);
   const activeRoomIdRef = useRef<string | null>(null);
   const sharedChatRoomIdRef = useRef<string | null>(null);
+  const stopRoomChatRef = useRef<{ roomId: string; unsubscribe: () => void } | null>(null);
   const profileRef = useRef<UserProfile>(profile);
   const claimedMatchRef = useRef<string | null>(null);
   const localRevisionRef = useRef<number>(0);
@@ -503,7 +520,9 @@ export default function App() {
     if (isOwner && current.controllerId !== tabIdRef.current) return true;
     if (!isOwner && !isMatchParticipant(current, uid)) return true;
 
-    const expectedRevision = Math.max(localRevisionRef.current, current.revision);
+    const shared = isMultiplayerMatch(current);
+    const expectedRevision = shared ? current.revision : Math.max(localRevisionRef.current, current.revision);
+    if (shared) setAwaitingSharedMove({ matchId: pending.matchId, revision: expectedRevision + 1 });
     pendingAckRevRef.current = expectedRevision + 1;
     inFlightSaveRef.current = saveMatchState(pending.matchId, pending.state, expectedRevision, uid, tabIdRef.current)
       .then((revision) => {
@@ -512,6 +531,7 @@ export default function App() {
           return true;
         }
         if (revision === null) {
+          if (shared) setAwaitingSharedMove(null);
           pendingAckRevRef.current = -1;
           cancelPendingSave();
           const latest = activeMatchRef.current;
@@ -527,6 +547,7 @@ export default function App() {
         return true;
       })
       .catch((error) => {
+        if (shared) setAwaitingSharedMove(null);
         pendingAckRevRef.current = -1;
         const latest = activeMatchRef.current;
         const stillAllowed = latest?.ownerId === uid ? latest.controllerId === tabIdRef.current : true;
@@ -534,7 +555,12 @@ export default function App() {
           latest?.matchId !== pending.matchId || latest.status !== 'playing' ||
           !stillAllowed || concludingMatchIdRef.current === pending.matchId
         ) return true;
-        pendingSaveRef.current ??= pending;
+        if (shared) {
+          setRemoteSyncState(latest.gameState);
+          setRemoteSyncKey((key) => key + 1);
+        } else {
+          pendingSaveRef.current ??= pending;
+        }
         showMatchActionError(error, '게임을 저장하지 못했습니다. 연결 상태를 확인하고 다시 시도해 주세요.');
         return false;
       })
@@ -590,6 +616,8 @@ export default function App() {
           return;
         }
         const data = snap.data() as MatchDoc;
+        const shared = isMultiplayerMatch(data);
+        if (shared && snap.metadata.fromCache) return;
         const previous = activeMatchRef.current;
         activeMatchRef.current = data;
         setActiveMatch(data);
@@ -636,7 +664,9 @@ export default function App() {
           cancelPendingSave();
         }
         const ackThreshold = Math.max(localRevisionRef.current, pendingAckRevRef.current);
-        if ((isOwner && controllerChanged) || data.revision > ackThreshold) {
+        // A confirmed shared move can have the same revision as a pending local write.
+        const syncRevision = shared ? previous?.revision ?? -1 : ackThreshold;
+        if ((isOwner && controllerChanged) || data.revision > syncRevision) {
           setRemoteSyncState(data.gameState);
           setRemoteSyncKey((k) => k + 1);
         }
@@ -800,14 +830,13 @@ export default function App() {
       const myIdx = current.seats.findIndex((s) => !s.isBot && s.id === uid);
       const isNowMyTurn = myIdx >= 0 && nextState.turnIndex === myIdx;
 
-      if (urgent || isNowMyTurn) {
+      if (urgent || isNowMyTurn || isMultiplayerMatch(current)) {
         void flushPendingSave();
       } else {
-        const delay = isMultiplayerMatch(current) ? 300 : 1000;
         if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = window.setTimeout(() => {
           void flushPendingSave();
-        }, delay);
+        }, 1000);
       }
     },
     [uid, flushPendingSave]
@@ -845,12 +874,29 @@ export default function App() {
     }
   }, []);
 
+  const leaveSharedRoom = useCallback(async (roomId: string) => {
+    if (!uid) return false;
+    const chatSubscription = stopRoomChatRef.current;
+    const isChatOpen = chatSubscription?.roomId === roomId;
+    if (isChatOpen) chatSubscription.unsubscribe();
+    try {
+      await leaveRoom(roomId, uid, profileRef.current.nickname);
+      return true;
+    } catch (err) {
+      if (isChatOpen) setRoomChatSubscriptionKey((key) => key + 1);
+      showMatchActionError(err, '방에서 나가지 못했습니다. 다시 시도해 주세요.');
+      return false;
+    }
+  }, [uid, showMatchActionError]);
+
   const handleSignOut = useCallback(async () => {
     if (!(await flushPendingSave())) return;
+    const roomId = activeRoomIdRef.current;
+    if (roomId && !(await leaveSharedRoom(roomId))) return;
     setProfileOpen(false);
     await signOut(auth);
     showToast('로그아웃되었습니다.');
-  }, [flushPendingSave, showToast]);
+  }, [flushPendingSave, leaveSharedRoom, showToast]);
 
   // Keep the selected settings visible until Firestore acknowledges the write.
   const handleSettingsChange = useCallback(
@@ -966,6 +1012,11 @@ export default function App() {
   }, [accountReady, uid, handleRealtimeSubError]);
 
   useEffect(() => {
+    if (!accountReady || !uid || !activeRoomId || activeRoom?.status !== 'waiting') return;
+    return trackRoomPresence(activeRoomId, uid);
+  }, [accountReady, uid, activeRoomId, activeRoom?.status]);
+
+  useEffect(() => {
     if (!accountReady || !uid || !activeRoomId) {
       setActiveRoomDoc(null);
       return;
@@ -973,12 +1024,17 @@ export default function App() {
     return subscribeRoom(
       activeRoomId,
       uid,
-      (room) => {
-        setActiveRoomDoc(room);
-        if (!room && !activeMatchIdRef.current && !completedViewRef.current) {
+      (room, fromServer) => {
+        const isMember = room?.seats.some((seat) => seat.isMe) || room?.spectators.some((person) => person.isMe);
+        if (fromServer && !isMember && !activeMatchIdRef.current && !completedViewRef.current) {
+          if (stopRoomChatRef.current?.roomId === activeRoomId) stopRoomChatRef.current.unsubscribe();
+          setActiveRoomDoc(null);
           setActiveRoomId(null);
-          showToast('방이 종료되었습니다.');
+          setSpectatedMatch(null);
+          if (!room) showToast('방이 종료되었습니다.');
+          return;
         }
+        setActiveRoomDoc(room);
       },
       (err) => handleRealtimeSubError(err, '방 정보를 동기화하지 못했습니다.')
     );
@@ -1083,10 +1139,15 @@ export default function App() {
       setRoomMessages([]);
       return;
     }
-    return subscribeRoomMessages(sharedChatRoomId, uid, setRoomMessages, (err) =>
+    const unsubscribe = subscribeRoomMessages(sharedChatRoomId, uid, setRoomMessages, (err) =>
       handleRealtimeSubError(err, '방 채팅을 불러오지 못했습니다.')
     );
-  }, [accountReady, uid, sharedChatRoomId, handleRealtimeSubError]);
+    stopRoomChatRef.current = { roomId: sharedChatRoomId, unsubscribe };
+    return () => {
+      unsubscribe();
+      if (stopRoomChatRef.current?.unsubscribe === unsubscribe) stopRoomChatRef.current = null;
+    };
+  }, [accountReady, uid, sharedChatRoomId, handleRealtimeSubError, roomChatSubscriptionKey]);
 
   const hasActiveLock = Boolean(activeMatchId);
   const currentChannel = sharedChatRoomId ?? (displayedRoom ? displayedRoom.id : 'lobby');
@@ -1191,21 +1252,15 @@ export default function App() {
 
   // Launch a persisted, locked Firestore match atomically
   const launchPersistedMatch = useCallback(
-    async (params: {
-      roomId?: string;
-      roomCode: string;
-      roomTitle: string;
-      game: GameType;
-      maxPlayers: number;
-      seats: RoomSeat[];
-      botSpeed?: BotSpeed;
-      requireAllReady?: boolean;
-      options?: { roundNumber?: number; prevClasses?: Record<string, string>; gameId?: number };
-    }) => {
+    async (params: MatchLaunchParams) => {
       if (!uid || startingMatchRef.current) return false;
       if (activeMatchId) {
         showToast('진행 중인 게임을 종료한 뒤에 새 게임을 시작할 수 있습니다.');
         return false;
+      }
+      if (params.game === 'doudizhu' && !params.options?.doudizhuRounds) {
+        setDoudizhuStart(params);
+        return true;
       }
       startingMatchRef.current = true;
       setStartingMatch(true);
@@ -1325,6 +1380,8 @@ export default function App() {
         }
         sound.play('join');
         setCompletedView(null);
+        const previousRoom = activeRoomIdRef.current;
+        if (previousRoom && previousRoom !== res.room.id) void leaveSharedRoom(previousRoom);
         setActiveRoomDoc(res.room);
         setActiveRoomId(res.room.id);
         if (!res.alreadyMember) {
@@ -1348,7 +1405,7 @@ export default function App() {
         return true;
       }
     },
-    [uid, activeMatchId, showToast, showMatchActionError]
+    [uid, activeMatchId, leaveSharedRoom, showToast, showMatchActionError]
   );
 
   // Auto-join invited room after sign-in & account initialization
@@ -1384,6 +1441,8 @@ export default function App() {
           room.seats.some((s) => s.isMe) ||
           room.spectators.some((s) => s.isMe);
         if (alreadyMember) {
+          const previousRoom = activeRoomIdRef.current;
+          if (previousRoom && previousRoom !== room.id) void leaveSharedRoom(previousRoom);
           setCompletedView(null);
           setActiveRoomDoc(room);
           setActiveRoomId(room.id);
@@ -1402,7 +1461,7 @@ export default function App() {
       .finally(() => {
         joiningInviteRef.current = false;
       });
-  }, [accountReady, uid, pendingInviteRoomId, activeMatchId, enterRoomInternal, showToast, handleRealtimeSubError]);
+  }, [accountReady, uid, pendingInviteRoomId, activeMatchId, enterRoomInternal, leaveSharedRoom, showToast, handleRealtimeSubError]);
 
   const handleJoinRoom = useCallback(
     (room: GameRoom, asSpectator: boolean) => {
@@ -1445,6 +1504,8 @@ export default function App() {
         });
         sound.play('join');
         setCompletedView(null);
+        const previousRoom = activeRoomIdRef.current;
+        if (previousRoom) void leaveSharedRoom(previousRoom);
         setActiveRoomDoc(created);
         setActiveRoomId(created.id);
         void sendRoomMessage({
@@ -1460,7 +1521,7 @@ export default function App() {
         showMatchActionError(err, '방을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.');
       }
     },
-    [uid, activeMatchId, showToast, showMatchActionError]
+    [uid, activeMatchId, leaveSharedRoom, showToast, showMatchActionError]
   );
 
   const handleQuickPlay = useCallback(
@@ -1499,50 +1560,20 @@ export default function App() {
     [activeMatchId, profile, launchPersistedMatch, showToast]
   );
 
-  const leaveSharedRoom = useCallback(
-    (roomId: string) => {
-      if (!uid) return;
-      const nick = profileRef.current.nickname;
-      void sendRoomMessage({
-        roomId,
-        uid,
-        senderName: '안내',
-        senderAvatar: null,
-        text: `${nick}님이 방을 나갔습니다.`,
-        isSystem: true,
-      })
-        .catch(() => undefined)
-        .finally(() => {
-          void leaveRoom(roomId, uid).catch(() => undefined);
-        });
-    },
-    [uid]
-  );
-
-  const handleLeaveOrExit = useCallback(() => {
+  const handleLeaveOrExit = useCallback(async () => {
     sound.play('click');
     if (isInPersistedMatch) {
       setLeaveModalOpen(true);
       return;
     }
-    const targetRoomId = activeRoomIdRef.current ?? completedView?.match.roomId ?? null;
-    if (completedView) {
-      setCompletedView(null);
-      setMobileChatOpen(false);
-      if (targetRoomId) {
-        setActiveRoomId(null);
-        setActiveRoomDoc(null);
-        setSpectatedMatch(null);
-        leaveSharedRoom(targetRoomId);
-      }
-      return;
-    }
-    if (!targetRoomId) return;
+    const roomId = activeRoomIdRef.current ?? completedView?.match.roomId;
+    if (roomId && !(await leaveSharedRoom(roomId))) return;
+    setCompletedView(null);
     setActiveRoomId(null);
     setActiveRoomDoc(null);
     setSpectatedMatch(null);
     setMobileChatOpen(false);
-    leaveSharedRoom(targetRoomId);
+    setActiveTab('lobby');
   }, [isInPersistedMatch, completedView, leaveSharedRoom]);
 
   const handleAddBot = useCallback(() => {
@@ -1582,7 +1613,7 @@ export default function App() {
 
   const handleChangeRoomBotSpeed = useCallback(
     (speed: BotSpeed) => {
-      if (!uid || !activeRoom) return;
+      if (!uid || !activeRoom || activeRoom.hostId !== uid) return;
       sound.play('click');
       void updateRoomBotSpeed(activeRoom.id, uid, speed).catch((err) =>
         showMatchActionError(err, '봇 속도를 변경하지 못했습니다.')
@@ -1595,12 +1626,13 @@ export default function App() {
     (speed: BotSpeed) => {
       if (!uid || !activeMatch || activeMatch.status !== 'playing') return;
       if (activeMatch.ownerId !== uid) return;
+      if (activeMatch.roomId && activeRoom?.hostId !== uid) return;
       sound.play('click');
       void updateMatchBotSpeed(activeMatch.matchId, uid, tabIdRef.current, speed).catch((err) =>
         showMatchActionError(err, '봇 속도를 변경하지 못했습니다.')
       );
     },
-    [uid, activeMatch, showMatchActionError]
+    [uid, activeMatch, activeRoom?.hostId, showMatchActionError]
   );
 
   const handleStartGame = useCallback(() => {
@@ -1639,13 +1671,10 @@ export default function App() {
     if (!inviteRoomId) return;
     sound.play('click');
     const url = buildInviteUrl(inviteRoomId);
-    const localHint = isLocalhostOrigin()
-      ? '초대 링크를 복사했습니다. 친구에게는 배포 주소(jogak.web.app)에서 보내 주세요.'
-      : '초대 링크가 복사되었습니다.';
     if (navigator.clipboard?.writeText) {
       navigator.clipboard
         .writeText(url)
-        .then(() => showToast(localHint))
+        .then(() => showToast('초대링크를 복사했습니다'))
         .catch(() => showToast('링크 복사에 실패했습니다. 브라우저 권한을 확인해 주세요.'));
     } else {
       showToast('이 브라우저에서는 자동 복사를 지원하지 않습니다.');
@@ -1655,13 +1684,13 @@ export default function App() {
   // Normal match finish helper (computes stats atomically from fresh Firestore account doc)
   const finishPersistedMatch = useCallback(
     async (
-      deriveStats: (freshStats: PlayerStats) => PlayerStats,
+      deriveStats: ((freshStats: PlayerStats) => PlayerStats) | undefined,
       historyEntry: {
         game: GameType;
         result: MatchRecord['result'];
         summary: string;
         detail: string;
-      },
+      } | undefined,
       toastMsg: string,
       finalState?: SerializedGameState
     ) => {
@@ -1699,14 +1728,14 @@ export default function App() {
           revision: baseRevision + 1,
           controllerId: tabIdRef.current,
           deriveStats,
-          historyEntry: { ...historyEntry, playedAtLabel },
+          historyEntry: historyEntry ? { ...historyEntry, playedAtLabel } : undefined,
         });
         if (!res.alreadyConcluded) {
           settledMatchIdsRef.current.add(current.matchId);
           if (res.appliedStats) {
             setProfile((prev) => ({ ...prev, stats: res.appliedStats! }));
           }
-          if (res.recordId) {
+          if (res.recordId && historyEntry) {
             setHistory((prev) =>
               prev.some((r) => r.id === res.recordId)
                 ? prev
@@ -1754,70 +1783,30 @@ export default function App() {
   }, []);
 
   // Stat Recording Callbacks
-  const handleDaifugoFinish = useCallback(
-    (res: DaifugoResultPayload | null, finalState?: SerializedDaifugoState) => {
-      if (!res) return;
-      const won = res.myRank === 1;
+  const handleCardFinish = useCallback(
+    (finalState: SerializedDaifugoState | SerializedDoudizhuState) => {
+      const current = activeMatchRef.current;
+      if (!uid || !current) return;
+      const finished: MatchDoc = {
+        ...current, gameState: finalState, status: 'finished', endReason: 'completed',
+      };
+      if (!current.seats.some((seat) => !seat.isBot && seat.id === uid)) {
+        void finishPersistedMatch(undefined, undefined, '경기가 종료되었습니다.', finalState);
+        return;
+      }
+      const counts = localStatCountsRef.current.matchId === current.matchId
+        ? { revolutions: localStatCountsRef.current.revolutions, bombs: localStatCountsRef.current.bombs }
+        : undefined;
+      const outcome = computeParticipantOutcome(finished, uid, profileRef.current.stats, counts);
+      sound.play(outcome.sound);
       void finishPersistedMatch(
-        (prev) => {
-          const d = prev.daifugo;
-          const nextStreak = won ? d.currentStreak + 1 : 0;
-          return {
-            ...prev,
-            daifugo: {
-              games: d.games + 1,
-              wins: d.wins + (won ? 1 : 0),
-              currentStreak: nextStreak,
-              bestStreak: Math.max(d.bestStreak, nextStreak),
-              revolutions: d.revolutions + res.revolutionsByMe,
-            },
-          };
-        },
-        {
-          game: 'daifugo',
-          result: won ? 'win' : 'lose',
-          summary: `${res.className} (${res.myRank}위 / ${res.totalPlayers}인)`,
-          detail: `라운드 ${res.roundNumber} · 혁명 ${res.revolutionsByMe}회`,
-        },
-        won ? '대부호 달성! 전적이 계정에 저장되었습니다.' : `${res.className} (${res.myRank}위) 기록 저장됨.`,
+        (stats) => computeParticipantOutcome(finished, uid, stats, counts).nextStats ?? stats,
+        { game: current.game, result: outcome.result, summary: outcome.summary, detail: outcome.detail },
+        outcome.toastMsg,
         finalState
       );
     },
-    [finishPersistedMatch]
-  );
-
-  const handleDoudizhuFinish = useCallback(
-    (res: DoudizhuResultPayload | null, finalState?: SerializedDoudizhuState) => {
-      if (!res) return;
-      const roleKr = res.myRole === 'landlord' ? '지주' : '소작농';
-      const deltaStr = res.ratingDelta >= 0 ? `+${res.ratingDelta}` : `${res.ratingDelta}`;
-      void finishPersistedMatch(
-        (prev) => {
-          const z = prev.doudizhu;
-          return {
-            ...prev,
-            doudizhu: {
-              games: z.games + 1,
-              landlordGames: z.landlordGames + (res.myRole === 'landlord' ? 1 : 0),
-              landlordWins: z.landlordWins + (res.myRole === 'landlord' && res.won ? 1 : 0),
-              farmerGames: z.farmerGames + (res.myRole === 'farmer' ? 1 : 0),
-              farmerWins: z.farmerWins + (res.myRole === 'farmer' && res.won ? 1 : 0),
-              bombsUsed: z.bombsUsed + res.bombsByMe,
-              rating: Math.max(800, z.rating + res.ratingDelta),
-            },
-          };
-        },
-        {
-          game: 'doudizhu',
-          result: res.won ? 'win' : 'lose',
-          summary: `${roleKr} ${res.won ? '승리' : '패배'}`,
-          detail: `배수 ×${res.multiplier} · 폭탄 ${res.bombsByMe}회 · 레이팅 ${deltaStr}`,
-        },
-        `${roleKr} ${res.won ? '승리' : '패배'}! 레이팅 ${deltaStr}`,
-        finalState
-      );
-    },
-    [finishPersistedMatch]
+    [uid, finishPersistedMatch]
   );
 
   const handleYachtFinish = useCallback(
@@ -2190,6 +2179,11 @@ export default function App() {
         setExitModalOpen(false);
         sound.play('lose');
         showToast('경기를 기권했습니다. 패배가 전적에 반영되었습니다.');
+        if (current.roomId && await leaveSharedRoom(current.roomId)) {
+          setActiveRoomId(null);
+          setActiveRoomDoc(null);
+          setActiveTab('lobby');
+        }
       } else {
         concludingMatchIdRef.current = null;
       }
@@ -2199,7 +2193,7 @@ export default function App() {
     } finally {
       setExitBusy(false);
     }
-  }, [uid, canManageMatch, flushPendingSave, cancelPendingSave, showToast, showMatchActionError]);
+  }, [uid, canManageMatch, flushPendingSave, cancelPendingSave, leaveSharedRoom, showToast, showMatchActionError]);
 
   const handleSaveProfile = useCallback(
     async (nickname: string, avatar: AvatarId, bio: string, avatarStyle: AvatarStyle) => {
@@ -2364,7 +2358,9 @@ export default function App() {
 
   const gamePaused = Boolean(
     isInPersistedMatch &&
-      (isControlledElsewhere || exitModalOpen || leaveModalOpen || activeMatch?.cancelProposal?.status === 'pending')
+      (isControlledElsewhere || exitModalOpen || leaveModalOpen || activeMatch?.cancelProposal?.status === 'pending'
+        || (awaitingSharedMove && activeMatch?.matchId === awaitingSharedMove.matchId
+          && activeMatch.revision < awaitingSharedMove.revision))
   );
 
   const renderedPersistedMatch = isInPersistedMatch ? activeMatch : completedView?.match ?? null;
@@ -2534,6 +2530,7 @@ export default function App() {
                   {isInPersistedMatch &&
                     activeMatch &&
                     isMatchOwner &&
+                    (!activeMatch.roomId || activeRoom?.hostId === uid) &&
                     activeMatch.seats.some((s) => s.isBot) && (
                       <BotSpeedSelect
                         value={activeBotSpeed}
@@ -2767,7 +2764,8 @@ export default function App() {
                           paused={gamePaused}
                           onStateChange={handleGameStateChange}
                           onLocalStatEvent={handleLocalStatEvent}
-                          onFinishRound={handleDaifugoFinish}
+                          onFinishRound={handleCardFinish}
+                          canAdvanceRound={renderedPersistedMatch.gameState.phase === 'summary'}
                           onRequestRematch={(next) => {
                             void launchPersistedMatch({
                               roomId: renderedPersistedMatch.roomId,
@@ -2811,7 +2809,8 @@ export default function App() {
                           paused={gamePaused}
                           onStateChange={handleGameStateChange}
                           onLocalStatEvent={handleLocalStatEvent}
-                          onFinishMatch={handleDoudizhuFinish}
+                          onFinishMatch={handleCardFinish}
+                          canAdvanceRound={renderedPersistedMatch.gameState.phase === 'summary'}
                           onRequestRematch={(nextGameId) => {
                             void launchPersistedMatch({
                               roomId: renderedPersistedMatch.roomId,
@@ -3157,6 +3156,17 @@ export default function App() {
       )}
 
       {rulesGame && <RulesModal game={rulesGame} onClose={() => setRulesGame(null)} />}
+      {doudizhuStart && (
+        <DoudizhuRoundsModal
+          onClose={() => setDoudizhuStart(null)}
+          onStart={(doudizhuRounds) => {
+            setDoudizhuStart(null);
+            void launchPersistedMatch({
+              ...doudizhuStart, options: { ...doudizhuStart.options, doudizhuRounds },
+            });
+          }}
+        />
+      )}
 
       {leaveModalOpen && isInPersistedMatch && (
         <LeaveGameModal

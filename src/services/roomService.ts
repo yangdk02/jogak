@@ -191,6 +191,7 @@ export async function createRoom(params: {
   try {
     await setDoc(doc(db, 'rooms', roomId), {
       ...roomDoc,
+      lastSeen: { [profile.id]: serverTimestamp() },
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -325,22 +326,35 @@ export async function joinRoom(params: {
   }
 }
 
-export async function leaveRoom(roomId: string, uid: string): Promise<{ deleted: boolean }> {
+export async function leaveRoom(roomId: string, uid: string, nickname?: string): Promise<{ deleted: boolean }> {
   const roomRef = doc(db, 'rooms', roomId);
   try {
     return await runTransaction(db, async (tx) => {
       const snap = await tx.get(roomRef);
       if (!snap.exists()) return { deleted: true };
       const data = snap.data() as RoomDoc;
+      if (isEmptyWaitingRoom(data)) {
+        tx.delete(roomRef);
+        return { deleted: true };
+      }
 
       const isSeated = data.seats.some((s) => !s.isBot && s.id === uid);
       const isSpec = data.spectators.some((s) => s.id === uid);
       if (!isSeated && !isSpec) return { deleted: false };
 
-      if (data.status === 'playing' && isSeated) {
+      if (data.status === 'playing' && (isSeated || data.hostId === uid)) {
         // Seated players keep their seat during an active match (BGA-style)
         return { deleted: false };
       }
+
+      const leaveMessage = nickname ? {
+        senderId: uid,
+        senderName: '안내',
+        senderAvatar: null,
+        text: `${nickname}님이 방을 나갔습니다.`,
+        isSystem: true,
+        createdAt: serverTimestamp(),
+      } : null;
 
       if (data.status === 'playing' && isSpec) {
         const nextSpectators = data.spectators.filter((s) => s.id !== uid);
@@ -350,6 +364,7 @@ export async function leaveRoom(roomId: string, uid: string): Promise<{ deleted:
           spectatorIds: nextSpectatorIds,
           updatedAt: serverTimestamp(),
         });
+        if (leaveMessage) tx.set(doc(roomRef, 'messages', generateMessageId()), leaveMessage);
         return { deleted: false };
       }
 
@@ -384,11 +399,18 @@ export async function leaveRoom(roomId: string, uid: string): Promise<{ deleted:
         spectatorIds: nextSpectatorIds,
         updatedAt: serverTimestamp(),
       });
+      if (leaveMessage) tx.set(doc(roomRef, 'messages', generateMessageId()), leaveMessage);
       return { deleted: false };
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
   }
+}
+
+function isEmptyWaitingRoom(room: RoomDoc): boolean {
+  return room.status === 'waiting' && room.participantIds?.length === 0
+    && room.spectatorIds?.length === 0 && !room.seats.some((seat) => !seat.isBot)
+    && room.spectators.length === 0;
 }
 
 export async function toggleReadyInRoom(roomId: string, uid: string): Promise<void> {
@@ -528,7 +550,7 @@ export async function updateRoomBotSpeed(
       const snap = await tx.get(roomRef);
       if (!snap.exists()) return false;
       const data = snap.data() as RoomDoc;
-      if (data.hostId !== hostUid) return false;
+      if (data.status !== 'waiting' || data.hostId !== hostUid) return false;
       tx.update(roomRef, {
         botSpeed: cleanSpeed,
         updatedAt: serverTimestamp(),
@@ -585,12 +607,16 @@ export function subscribeRooms(
     q,
     (snap) => {
       const list = snap.docs
-        .map((d) => {
+        .flatMap((d) => {
           const data = d.data() as RoomDoc;
-          return {
+          if (isEmptyWaitingRoom(data)) {
+            if (!snap.metadata.fromCache) void leaveRoom(d.id, uid).catch(onError);
+            return [];
+          }
+          return [{
             room: hydrateRoomDoc(data, uid),
             createdMs: data.createdAt?.toMillis() ?? 0,
-          };
+          }];
         })
         .sort((a, b) => b.createdMs - a.createdMs)
         .map((item) => item.room);
@@ -609,17 +635,19 @@ export function subscribeRooms(
 export function subscribeRoom(
   roomId: string,
   uid: string,
-  onData: (room: GameRoom | null) => void,
+  onData: (room: GameRoom | null, fromServer: boolean) => void,
   onError: (error: unknown) => void
 ): Unsubscribe {
   return onSnapshot(
     doc(db, 'rooms', roomId),
+    { includeMetadataChanges: true },
     (snap) => {
+      const fromServer = !snap.metadata.fromCache && !snap.metadata.hasPendingWrites;
       if (!snap.exists()) {
-        onData(null);
+        if (fromServer) onData(null, true);
         return;
       }
-      onData(hydrateRoomDoc(snap.data() as RoomDoc, uid));
+      onData(hydrateRoomDoc(snap.data() as RoomDoc, uid), fromServer);
     },
     (error) => {
       try {

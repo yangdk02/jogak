@@ -1,0 +1,44 @@
+name: Clean up waiting rooms
+
+on:
+  schedule:
+    - cron: '2-59/5 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/cleanup-waiting-rooms.yml
+      - scripts/cleanup-waiting-rooms.mjs
+
+concurrency:
+  group: jogak-waiting-room-cleanup
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          project_id: jogak-93a9e
+          workload_identity_provider: projects/716440637435/locations/global/workloadIdentityPools/jogak-room-cleanup/providers/github
+          service_account: jogak-room-cleanup@jogak-93a9e.iam.gserviceaccount.com
+          create_credentials_file: false
+          token_format: access_token
+          access_token_lifetime: 600s
+          access_token_scopes: https://www.googleapis.com/auth/datastore
+      - run: node scripts/cleanup-waiting-rooms.mjs
+        env:
+          JOGAK_PROJECT_ID: jogak-93a9e
+          JOGAK_FIRESTORE_DATABASE_ID: ai-studio-jogak-e8cfee60-f8a0-43ae-87d8-fffc8c07ca3b
+          JOGAK_GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}

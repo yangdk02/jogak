@@ -21,6 +21,18 @@ const PIP_POSITIONS: Record<number, number[]> = {
 
 const FACES = [1, 2, 3, 4, 5, 6] as const;
 
+export function SmallDiceFace({ value }: { value: number }) {
+  return (
+    <span aria-hidden="true" className="grid size-5 shrink-0 grid-cols-3 grid-rows-3 place-items-center border border-[#426D97] bg-white p-0.5 shadow-[inset_-2px_-2px_0_#C5D8E9]">
+      {Array.from({ length: 9 }, (_, index) => (
+        <span key={index} className={PIP_POSITIONS[value].includes(index)
+          ? `size-[3px] ${value === 1 ? 'bg-[#C92A2A]' : 'bg-[#1B3550]'}`
+          : ''} />
+      ))}
+    </span>
+  );
+}
+
 export function PixelDice({
   index,
   value,

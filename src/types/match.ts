@@ -93,6 +93,7 @@ export interface DaifugoRuntimeState {
   lastAction: string[];
   phase: 'playing' | 'summary';
   classes: Record<string, string>;
+  scores?: number[];
 }
 
 export interface SerializedDaifugoState {
@@ -107,6 +108,25 @@ export interface SerializedDaifugoState {
   lastAction: string[];
   phase: 'playing' | 'summary';
   classes: Record<string, string>;
+  scores?: number[];
+}
+
+export const DOUDIZHU_ROUND_LIMITS = [3, 6, 9, 12] as const;
+export type DoudizhuRoundLimit = (typeof DOUDIZHU_ROUND_LIMITS)[number];
+
+export interface DoudizhuSeries {
+  round: number;
+  limit: DoudizhuRoundLimit;
+  wins: number[];
+  landlordGames: number[];
+  landlordWins: number[];
+}
+
+export interface MatchStartOptions {
+  roundNumber?: number;
+  prevClasses?: Record<string, string>;
+  gameId?: number;
+  doudizhuRounds?: DoudizhuRoundLimit;
 }
 
 export interface DoudizhuRuntimeState {
@@ -126,6 +146,7 @@ export interface DoudizhuRuntimeState {
   lastAction: string[];
   bombsByMe: number;
   winnerIndex: number | null;
+  series?: DoudizhuSeries;
 }
 
 export interface SerializedDoudizhuState {
@@ -145,6 +166,35 @@ export interface SerializedDoudizhuState {
   lastAction: string[];
   bombsByMe: number;
   winnerIndex: number | null;
+  series?: DoudizhuSeries;
+}
+
+export function daifugoTarget(seats: number): number {
+  return seats * 3;
+}
+
+export function addDaifugoRound(scores: number[], finishOrder: number[]): number[] {
+  const nextScores = [...scores];
+  finishOrder.forEach((seat, rank) => { nextScores[seat] += scores.length - rank; });
+  return nextScores;
+}
+
+export function addDoudizhuRound(series: DoudizhuSeries, landlord: number, winner: number): DoudizhuSeries {
+  const landlordWon = winner === landlord;
+  return {
+    ...series,
+    wins: series.wins.map((wins, i) => wins + Number((i === landlord) === landlordWon)),
+    landlordGames: series.landlordGames.map((games, i) => games + Number(i === landlord)),
+    landlordWins: series.landlordWins.map((wins, i) => wins + Number(i === landlord && landlordWon)),
+  };
+}
+
+export function isBetweenCardRounds(
+  state: SerializedDaifugoState | DaifugoRuntimeState | SerializedDoudizhuState | DoudizhuRuntimeState
+): boolean {
+  if (state.phase !== 'summary') return false;
+  if ('roundNumber' in state) return !!state.scores && Math.max(...state.scores) < daifugoTarget(state.scores.length);
+  return !!state.series && state.series.round < state.series.limit;
 }
 
 export interface SerializedYachtState {
@@ -313,6 +363,7 @@ export function serializeDaifugo(state: DaifugoRuntimeState): SerializedDaifugoS
     lastAction: Array.from({ length: seatCount }, (_, i) => String(state.lastAction?.[i] ?? '').slice(0, 40)),
     phase: state.phase === 'summary' ? 'summary' : 'playing',
     classes: { ...(state.classes ?? {}) },
+    ...(state.scores ? { scores: [...state.scores] } : {}),
   };
 }
 
@@ -334,6 +385,7 @@ export function deserializeDaifugo(raw: SerializedDaifugoState, seatCount: numbe
     lastAction: Array.from({ length: count }, (_, i) => String(raw.lastAction?.[i] ?? '')),
     phase: raw.phase === 'summary' ? 'summary' : 'playing',
     classes: { ...(raw.classes ?? {}) },
+    ...(raw.scores ? { scores: [...raw.scores] } : {}),
   };
 }
 
@@ -376,6 +428,7 @@ export function serializeDoudizhu(state: DoudizhuRuntimeState): SerializedDoudiz
       typeof state.winnerIndex === 'number' && Number.isFinite(state.winnerIndex)
         ? clampNum(state.winnerIndex, 0, 2)
         : null,
+    ...(state.series ? { series: state.series } : {}),
   };
 }
 
@@ -407,6 +460,7 @@ export function deserializeDoudizhu(raw: SerializedDoudizhuState): DoudizhuRunti
       typeof raw.winnerIndex === 'number' && Number.isFinite(raw.winnerIndex)
         ? clampNum(raw.winnerIndex, 0, 2)
         : null,
+    ...(raw.series ? { series: raw.series } : {}),
   };
 }
 
@@ -442,7 +496,7 @@ export function sanitizeYachtState(state: SerializedYachtState, seatCount?: numb
 export function createInitialGameState(
   game: GameType,
   seatCount: number,
-  options?: { roundNumber?: number; prevClasses?: Record<string, string>; gameId?: number }
+  options?: MatchStartOptions
 ): SerializedGameState {
   if (game === 'daifugo') {
     const hands = dealDaifugo(seatCount);
@@ -462,11 +516,13 @@ export function createInitialGameState(
       lastAction: Array.from({ length: seatCount }, () => ''),
       phase: 'playing',
       classes: options?.prevClasses ?? {},
+      scores: Array.from({ length: seatCount }, () => 0),
     });
   }
 
   if (game === 'doudizhu') {
     const { hands, kitty } = dealDoudizhu();
+    const limit = options?.doudizhuRounds ?? 3;
     return serializeDoudizhu({
       gameId: options?.gameId ?? 1,
       phase: 'bidding',
@@ -484,6 +540,7 @@ export function createInitialGameState(
       lastAction: ['', '', ''],
       bombsByMe: 0,
       winnerIndex: null,
+      series: { round: 1, limit, wins: [0, 0, 0], landlordGames: [0, 0, 0], landlordWins: [0, 0, 0] },
     });
   }
 
@@ -504,11 +561,12 @@ export function createInitialGameState(
 export function describeMatchProgress(match: MatchDoc): string {
   if (match.game === 'daifugo') {
     const gs = match.gameState as SerializedDaifugoState;
-    return `라운드 ${gs.roundNumber}`;
+    return gs.scores ? `라운드 ${gs.roundNumber} · 목표 ${daifugoTarget(match.seats.length)}점` : `라운드 ${gs.roundNumber}`;
   }
   if (match.game === 'doudizhu') {
     const gs = match.gameState as SerializedDoudizhuState;
-    return gs.phase === 'bidding' ? '지주 경매 중' : `배수 ×${gs.multiplier}`;
+    const phase = gs.phase === 'bidding' ? '지주 경매 중' : `배수 ×${gs.multiplier}`;
+    return gs.series ? `${gs.series.round} / ${gs.series.limit}판 · ${phase}` : phase;
   }
   const gs = match.gameState as SerializedYachtState;
   return `라운드 ${gs.round} / 12`;
@@ -727,6 +785,39 @@ export function computeParticipantOutcome(
 
   if (match.game === 'doudizhu') {
     const gs = match.gameState as SerializedDoudizhuState;
+    if (gs.series) {
+      const { limit, wins, landlordGames, landlordWins } = gs.series;
+      const myWins = wins[myIdx] ?? 0;
+      const maxWins = Math.max(...wins);
+      const drawn = myWins === maxWins && wins.filter((count) => count === maxWins).length > 1;
+      const won = myWins === maxWins && !drawn;
+      const summary = `${myWins}승 / ${limit}판 · ${drawn ? '공동 1위' : won ? '승리' : '패배'}`;
+      const landlordCount = landlordGames[myIdx] ?? 0;
+      const landlordWinCount = landlordWins[myIdx] ?? 0;
+      const ratingDelta = drawn ? 0 : won ? 20 : -15;
+      const z = prevStats.doudizhu;
+      const bombs = localCounts?.bombs ?? 0;
+      return {
+        nextStats: {
+          ...prevStats,
+          doudizhu: {
+            games: z.games + limit,
+            landlordGames: z.landlordGames + landlordCount,
+            landlordWins: z.landlordWins + landlordWinCount,
+            farmerGames: z.farmerGames + (limit - landlordCount),
+            farmerWins: z.farmerWins + (myWins - landlordWinCount),
+            bombsUsed: z.bombsUsed + bombs,
+            rating: Math.max(800, z.rating + ratingDelta),
+          },
+        },
+        result: drawn ? 'draw' : won ? 'win' : 'lose',
+        summary,
+        detail: `폭탄 ${bombs}회 · 레이팅 ${ratingDelta > 0 ? '+' : ''}${ratingDelta}`,
+        toastMsg: `투지주 ${summary}`,
+        sound: drawn ? 'clear' : won ? 'win' : 'lose',
+        earnsAvatarWin: won,
+      };
+    }
     const landlordWon = gs.winnerIndex !== null && gs.winnerIndex === gs.landlordIndex;
     const myRole = myIdx === gs.landlordIndex ? 'landlord' : 'farmer';
     const won = myRole === 'landlord' ? landlordWon : !landlordWon;

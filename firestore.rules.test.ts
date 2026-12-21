@@ -302,6 +302,10 @@ export async function runDirtyDozenSuite() {
   await assertSucceeds(updateDoc(roomRefBob, {
     seats: [aliceSeat, bobSeat], participantIds: ['alice', 'bob'], updatedAt: serverTimestamp(),
   }));
+  await assertSucceeds(updateDoc(roomRefAlice, { 'lastSeen.alice': serverTimestamp() }));
+  await assertSucceeds(updateDoc(roomRefBob, { 'lastSeen.bob': serverTimestamp() }));
+  await assertFails(updateDoc(roomRefBob, { 'lastSeen.alice': serverTimestamp() }));
+  await assertFails(updateDoc(roomRefCharlie, { 'lastSeen.charlie': serverTimestamp() }));
   // Bob cannot kick Alice, hijack hostId, add a bot, or delete the room
   await assertFails(updateDoc(roomRefBob, {
     seats: [bobSeat], participantIds: ['bob'], updatedAt: serverTimestamp(),
@@ -339,6 +343,7 @@ export async function runDirtyDozenSuite() {
   await assertFails(updateDoc(roomRefBob, { status: 'playing', activeMatchId: 'mp-1', updatedAt: serverTimestamp() }));
 
   // Alice starts multiplayer match linked to room_mp1
+  await assertSucceeds(updateDoc(roomRefBob, { seats: mpSeats, updatedAt: serverTimestamp() }));
   const mpStart = writeBatch(alice);
   mpStart.set(doc(alice, 'matches', 'mp-1'), mpMatchPayload);
   mpStart.update(aliceRef, { activeMatchId: 'mp-1', updatedAt: serverTimestamp() });
@@ -449,16 +454,23 @@ export async function runDirtyDozenSuite() {
   });
   await assertFails(replayBatch.commit());
 
-  // Once Charlie & Bob leave, host Alice can delete the empty room
+  // The host must transfer the room before its remaining human can delete it.
   await assertSucceeds(updateDoc(roomRefCharlie, {
     hostId: 'alice', seats: [aliceSeat, bobSeat], participantIds: ['alice', 'bob'],
     spectators: [], spectatorIds: [], updatedAt: serverTimestamp(),
   }));
-  await assertSucceeds(updateDoc(roomRefBob, {
-    hostId: 'alice', seats: [aliceSeat], participantIds: ['alice'],
-    spectators: [], spectatorIds: [], updatedAt: serverTimestamp(),
+  await assertFails(updateDoc(roomRefBob, { botSpeed: 'slow', updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(roomRefAlice, { botSpeed: 'slow', updatedAt: serverTimestamp() }));
+  const promotedBob = { ...bobSeat, isHost: true, isReady: true };
+  await assertSucceeds(updateDoc(roomRefAlice, {
+    hostId: 'bob', seats: [promotedBob], participantIds: ['bob'], updatedAt: serverTimestamp(),
   }));
-  await assertSucceeds(deleteDoc(roomRefAlice));
+  await assertFails(updateDoc(roomRefAlice, { botSpeed: 'fast', updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(roomRefBob, {
+    seats: [promotedBob, botSeat], updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(updateDoc(roomRefBob, { botSpeed: 'fast', updatedAt: serverTimestamp() }));
+  await assertSucceeds(deleteDoc(roomRefBob));
 
   await testEnv.cleanup();
 }

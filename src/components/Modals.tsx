@@ -19,6 +19,8 @@ import {
 import {
   CANCEL_REASONS,
   describeMatchProgress,
+  DOUDIZHU_ROUND_LIMITS,
+  DoudizhuRoundLimit,
   isSoloOrBotOnlyMatch,
   MatchDoc,
   MAX_WEEKLY_CANCEL_PROPOSALS,
@@ -68,6 +70,37 @@ function PixelModal({
         <div className="p-4 overflow-y-auto px-scroll bg-[#F4FAFF]">{children}</div>
       </div>
     </div>
+  );
+}
+
+export function DoudizhuRoundsModal({ onClose, onStart }: {
+  onClose: () => void;
+  onStart: (rounds: DoudizhuRoundLimit) => void;
+}) {
+  const [rounds, setRounds] = useState<DoudizhuRoundLimit>(3);
+  return (
+    <PixelModal title="투지주 판 수 선택" onClose={onClose} widthClass="max-w-sm">
+      <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); onStart(rounds); }}>
+        <fieldset>
+          <legend className="mb-2 text-xs font-bold">이번 경기 판 수</legend>
+          <div className="grid grid-cols-4 gap-1.5">
+            {DOUDIZHU_ROUND_LIMITS.map((limit) => (
+              <label key={limit} className="cursor-pointer">
+                <input className="peer sr-only" type="radio" name="doudizhu-rounds"
+                  checked={rounds === limit} onChange={() => setRounds(limit)} />
+                <span className="px-btn grid h-9 place-items-center text-xs font-bold peer-checked:bg-[#3379B7] peer-checked:text-white peer-focus-visible:outline-2">
+                  {limit}판
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <div className="flex justify-end gap-2">
+          <button type="button" className="px-btn h-9 px-3 text-xs" onClick={onClose}>취소</button>
+          <button type="submit" className="px-btn-gold h-9 px-3 text-xs">게임 시작</button>
+        </div>
+      </form>
+    </PixelModal>
   );
 }
 

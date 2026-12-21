@@ -19,13 +19,15 @@ import {
   BotSpeed,
   Card,
   CardSortMode,
-  DaifugoResultPayload,
   RoomSeat,
   UserSettings,
 } from '../../types/game';
 import {
+  addDaifugoRound,
+  daifugoTarget,
   DaifugoRuntimeState,
   deserializeDaifugo,
+  isBetweenCardRounds,
   serializeDaifugo,
   SerializedDaifugoState,
 } from '../../types/match';
@@ -47,7 +49,8 @@ interface DaifugoGameProps {
   paused?: boolean;
   onStateChange?: (state: SerializedDaifugoState, urgent: boolean) => void;
   onLocalStatEvent?: (kind: 'revolution') => void;
-  onFinishRound: (result: DaifugoResultPayload | null, finalState?: SerializedDaifugoState) => void;
+  onFinishRound: (finalState: SerializedDaifugoState) => void;
+  canAdvanceRound?: boolean;
   onRequestRematch?: (next: { roundNumber: number; prevClasses: Record<string, string> }) => void;
   onSystemLog: (text: string) => void;
   onBackToWaiting: () => void;
@@ -104,6 +107,7 @@ export function DaifugoGame({
   onStateChange,
   onLocalStatEvent,
   onFinishRound,
+  canAdvanceRound = true,
   onRequestRematch,
   onSystemLog,
   onBackToWaiting,
@@ -115,6 +119,9 @@ export function DaifugoGame({
   const [state, setState] = useState<RoundState>(() =>
     initialState ? deserializeDaifugo(initialState, seats.length) : createInitialRound(seats, 1, {})
   );
+  const [cutCards, setCutCards] = useState<Card[]>([]);
+  const roundStateRef = useRef(state);
+  roundStateRef.current = state;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [sortMode, setSortMode] = useState<CardSortMode>(settings.defaultSort);
   const [callout, setCallout] = useState<{ id: number; text: string; tone: 'gold' | 'red' | 'sky' } | null>(null);
@@ -124,9 +131,6 @@ export function DaifugoGame({
   const [hintCursor, setHintCursor] = useState(0);
   const reportedRoundRef = useRef<number>(
     initialState?.phase === 'summary' ? initialState.roundNumber : 0
-  );
-  const myRevolutionsRef = useRef<number>(
-    isMultiplayer ? 0 : (initialState?.revolutionsByMe ?? 0)
   );
   const pendingEmitRef = useRef<{ urgent: boolean } | null>(null);
   const lastSyncKeyRef = useRef<number>(remoteSyncKey);
@@ -140,7 +144,14 @@ export function DaifugoGame({
     if (remoteState.phase === 'summary') {
       reportedRoundRef.current = remoteState.roundNumber;
     }
-    setState(deserializeDaifugo(remoteState, seats.length));
+    const next = deserializeDaifugo(remoteState, seats.length);
+    const previous = roundStateRef.current;
+    if (next.phase === 'playing' && !next.pile && next.roundNumber === previous.roundNumber) {
+      const remaining = new Set(next.hands.flat().map((card) => card.id));
+      const played = previous.hands.flat().filter((card) => !remaining.has(card.id));
+      if (played.length > 0 && played.length <= 4 && isEightCut(played, previous.reversed)) setCutCards(played);
+    }
+    setState(next);
     if (remoteState.phase === 'playing') {
       if (remoteState.pile) sound.play('cardPlay');
       else sound.play('clear');
@@ -148,13 +159,19 @@ export function DaifugoGame({
   }, [remoteSyncKey, remoteState, seats.length]);
 
   useEffect(() => {
+    if (!cutCards.length) return;
+    const timeout = window.setTimeout(() => setCutCards([]), 310);
+    return () => window.clearTimeout(timeout);
+  }, [cutCards]);
+
+  useEffect(() => {
     const pending = pendingEmitRef.current;
     if (!pending) return;
     pendingEmitRef.current = null;
-    if (!isSpectator && onStateChange && state.phase === 'playing') {
-      onStateChange(serializeDaifugo(state), pending.urgent);
+    if ((!isSpectator || canRunBots) && (state.phase === 'playing' || isBetweenCardRounds(state))) {
+      onStateChange?.(serializeDaifugo(state), pending.urgent || state.phase === 'summary');
     }
-  }, [state, isSpectator, onStateChange]);
+  }, [state, isSpectator, canRunBots, onStateChange]);
 
   const showCallout = useCallback((text: string, tone: 'gold' | 'red' | 'sky' = 'sky') => {
     setCallout({ id: Date.now() + Math.random(), text, tone });
@@ -215,6 +232,10 @@ export function DaifugoGame({
             const target = seats[pIdx];
             if (target) nextClasses[target.id] = labels[rankIdx] ?? '평민';
           });
+          const scores = prev.scores ? addDaifugoRound(prev.scores, nextFinish) : undefined;
+          if (scores && Math.max(...scores) >= daifugoTarget(seats.length)) {
+            nextFinish.sort((a, b) => scores[b] - scores[a]);
+          }
           return {
             ...prev,
             hands: nextHands,
@@ -232,6 +253,7 @@ export function DaifugoGame({
             lastAction: nextActions,
             phase: 'summary',
             classes: nextClasses,
+            ...(scores ? { scores } : {}),
           };
         }
 
@@ -275,13 +297,13 @@ export function DaifugoGame({
       const ev = evaluateDaifugo(cards, state.reversed);
       if (isRevolution(cards, state.reversed)) {
         if (playerIdx === myIndex) {
-          myRevolutionsRef.current += 1;
           onLocalStatEvent?.('revolution');
         }
         sound.play('revolution');
         showCallout(`⚡ ${seat.nickname} 혁명!`, 'red');
         onSystemLog(`${seat.nickname}님이 4장을 내어 혁명을 발동했습니다! ⚡`);
       } else if (isEightCut(cards, state.reversed)) {
+        setCutCards(cards);
         sound.play('clear');
         showCallout('✂️ 8끊기! 필드 클리어', 'gold');
       } else {
@@ -372,30 +394,12 @@ export function DaifugoGame({
 
   // Report round result once when entering summary phase
   useEffect(() => {
-    if (state.phase !== 'summary') return;
+    if (state.phase !== 'summary' || isBetweenCardRounds(state)) return;
     if (reportedRoundRef.current === state.roundNumber) return;
     reportedRoundRef.current = state.roundNumber;
 
-    if (myIndex >= 0) {
-      const rank = state.finishOrder.indexOf(myIndex) + 1;
-      const labels = getDaifugoClasses(seats.length);
-      const cls = labels[rank - 1] ?? '평민';
-      sound.play(rank === 1 ? 'win' : 'lose');
-      onFinishRound(
-        {
-          myRank: rank,
-          totalPlayers: seats.length,
-          revolutionsByMe: myRevolutionsRef.current,
-          className: cls,
-          roundNumber: state.roundNumber,
-        },
-        serializeDaifugo(state)
-      );
-    } else {
-      sound.play('win');
-      onFinishRound(null);
-    }
-  }, [state, myIndex, seats.length, onFinishRound]);
+    if (myIndex >= 0 || canRunBots) onFinishRound(serializeDaifugo(state));
+  }, [state, myIndex, canRunBots, onFinishRound]);
 
   // Bot turn runner
   useEffect(() => {
@@ -465,6 +469,18 @@ export function DaifugoGame({
 
   const handleNextRound = () => {
     sound.play('join');
+    if (isBetweenCardRounds(state)) {
+      if (paused || !canRunBots || !canAdvanceRound) return;
+      pendingEmitRef.current = { urgent: true };
+      setSelectedIds(new Set());
+      setHintCursor(0);
+      setState({ ...createInitialRound(seats, state.roundNumber + 1, state.classes), scores: state.scores });
+      return;
+    }
+    if (state.scores && onRequestRematch) {
+      onRequestRematch({ roundNumber: 1, prevClasses: {} });
+      return;
+    }
     if (onRequestRematch && !isSpectator) {
       onRequestRematch({ roundNumber: state.roundNumber + 1, prevClasses: state.classes });
       return;
@@ -480,6 +496,7 @@ export function DaifugoGame({
 
   const pileEval = state.pile ? evaluateDaifugo(state.pile.cards, state.reversed) : null;
   const rankLabels = getDaifugoClasses(seats.length);
+  const betweenRounds = isBetweenCardRounds(state);
   const mySeat = myIndex >= 0 ? seats[myIndex] : undefined;
   const showOpponentPortraits = opponents.length <= 3;
 
@@ -492,6 +509,7 @@ export function DaifugoGame({
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/95 pb-2 border-b border-white/15">
             <div className="flex items-center gap-2 tabular-nums">
               <span className="font-bold">라운드 {state.roundNumber}</span>
+              {state.scores && <span>목표 {daifugoTarget(seats.length)}점</span>}
               <span aria-hidden="true" className="text-white/40">·</span>
               <span className={state.reversed ? 'font-bold text-[#FDE047]' : 'text-white/90'}>
                 {state.reversed ? '🔄 혁명 중 (2 → 3 → 조커)' : '기본 서열 (3 → 2 → 조커)'}
@@ -585,7 +603,7 @@ export function DaifugoGame({
         <div className="flex-1 flex flex-col items-center justify-center py-2 relative">
           {state.pile ? (
             <div className="flex flex-col items-center gap-2">
-              <div className="flex items-center justify-center gap-1.5">
+              <div key={state.pile.cards.map((card) => card.id).join('-')} className="card-table-drop flex items-center justify-center gap-1.5">
                 {state.pile.cards.map((card) => (
                   <PlayingCard key={card.id} card={card} size="md" />
                 ))}
@@ -593,6 +611,10 @@ export function DaifugoGame({
               <p className="text-xs font-bold text-white bg-[#132E47]/65 px-3 py-1 border border-white/25 tabular-nums">
                 {state.pile.ownerName} · {pileEval?.label}
               </p>
+            </div>
+          ) : cutCards.length > 0 ? (
+            <div key={cutCards.map((card) => card.id).join('-')} className="card-table-drop flex items-center justify-center gap-1.5">
+              {cutCards.map((card) => <PlayingCard key={card.id} card={card} size="md" />)}
             </div>
           ) : (
             <div className="border-2 border-dashed border-white/35 px-6 py-4 text-center text-white/85 text-xs">
@@ -747,7 +769,7 @@ export function DaifugoGame({
               <header className="px-titlebar px-3 py-2 flex items-center gap-2">
                 <PixelIcon name="crown" className="w-6 h-6" />
                 <h2 className="font-pixel-display text-lg text-[#153452]">
-                  라운드 {state.roundNumber} 결과
+                  {state.scores && !betweenRounds ? '대부호 최종 결과' : `라운드 ${state.roundNumber} 결과`}
                 </h2>
               </header>
               <div className="p-4 space-y-3 bg-[#F4FAFF]">
@@ -771,22 +793,24 @@ export function DaifugoGame({
                           </span>
                         </div>
                         <span className={rankIdx === 0 ? 'font-bold text-[#9A5B00]' : 'text-[#4C6E91]'}>
-                          {rankLabels[rankIdx]}
+                          {state.scores
+                            ? `${betweenRounds ? `+${seats.length - rankIdx} · 누적 ` : ''}${state.scores[pIdx]}점`
+                            : rankLabels[rankIdx]}
                         </span>
                       </li>
                     );
                   })}
                 </ol>
                 <div className="flex flex-wrap items-center justify-end gap-2">
-                  {!canRematch && !isSpectator && (
+                  {betweenRounds && !canRunBots && (
                     <span className="text-xs text-[#4C6E91] mr-auto">방장이 다음 라운드를 시작합니다</span>
                   )}
-                  <button type="button" onClick={onBackToWaiting} className="px-btn h-10 px-4 text-xs font-bold">
+                  {!betweenRounds && <button type="button" onClick={onBackToWaiting} className="px-btn h-10 px-4 text-xs font-bold">
                     대기실로
-                  </button>
-                  {canRematch && (
-                    <button type="button" onClick={handleNextRound} className="px-btn-gold h-10 px-5 text-xs">
-                      다음 라운드
+                  </button>}
+                  {(betweenRounds ? canRunBots : canRematch) && (
+                    <button type="button" disabled={betweenRounds && (paused || !canAdvanceRound)} onClick={handleNextRound} className="px-btn-gold h-10 px-5 text-xs">
+                      {betweenRounds || !state.scores ? '다음 라운드' : '다시 하기'}
                     </button>
                   )}
                 </div>

@@ -17,13 +17,14 @@ import {
   BotSpeed,
   Card,
   CardSortMode,
-  DoudizhuResultPayload,
   RoomSeat,
   UserSettings,
 } from '../../types/game';
 import {
+  addDoudizhuRound,
   deserializeDoudizhu,
   DoudizhuRuntimeState,
+  isBetweenCardRounds,
   serializeDoudizhu,
   SerializedDoudizhuState,
 } from '../../types/match';
@@ -45,7 +46,8 @@ interface DoudizhuGameProps {
   paused?: boolean;
   onStateChange?: (state: SerializedDoudizhuState, urgent: boolean) => void;
   onLocalStatEvent?: (kind: 'bomb') => void;
-  onFinishMatch: (result: DoudizhuResultPayload | null, finalState?: SerializedDoudizhuState) => void;
+  onFinishMatch: (finalState: SerializedDoudizhuState) => void;
+  canAdvanceRound?: boolean;
   onRequestRematch?: (nextGameId: number) => void;
   onSystemLog: (text: string) => void;
   onBackToWaiting: () => void;
@@ -91,6 +93,7 @@ export function DoudizhuGame({
   onStateChange,
   onLocalStatEvent,
   onFinishMatch,
+  canAdvanceRound = true,
   onRequestRematch,
   onSystemLog,
   onBackToWaiting,
@@ -138,10 +141,10 @@ export function DoudizhuGame({
     const pending = pendingEmitRef.current;
     if (!pending) return;
     pendingEmitRef.current = null;
-    if (!isSpectator && onStateChange && state.phase !== 'summary') {
-      onStateChange(serializeDoudizhu(state), pending.urgent);
+    if ((!isSpectator || canRunBots) && (state.phase !== 'summary' || isBetweenCardRounds(state))) {
+      onStateChange?.(serializeDoudizhu(state), pending.urgent || state.phase === 'summary');
     }
-  }, [state, isSpectator, onStateChange]);
+  }, [state, isSpectator, canRunBots, onStateChange]);
 
   const showCallout = useCallback((text: string, tone: 'gold' | 'red' | 'sky' = 'sky') => {
     setCallout({ id: Date.now() + Math.random(), text, tone });
@@ -261,6 +264,7 @@ export function DoudizhuGame({
             lastAction: nextActions,
             phase: 'summary',
             winnerIndex: playerIdx,
+            ...(prev.series ? { series: addDoudizhuRound(prev.series, prev.landlordIndex, playerIdx) } : {}),
           };
         }
 
@@ -336,32 +340,12 @@ export function DoudizhuGame({
 
   // Report summary once
   useEffect(() => {
-    if (state.phase !== 'summary' || state.winnerIndex === null) return;
+    if (state.phase !== 'summary' || state.winnerIndex === null || isBetweenCardRounds(state)) return;
     if (reportedRef.current === state.gameId) return;
     reportedRef.current = state.gameId;
 
-    const landlordWon = state.winnerIndex === state.landlordIndex;
-    if (myIndex >= 0) {
-      const myRole = myIndex === state.landlordIndex ? 'landlord' : 'farmer';
-      const won = myRole === 'landlord' ? landlordWon : !landlordWon;
-      const base = Math.min(80, 14 + state.multiplier * 6);
-      const ratingDelta = won ? base : -Math.round(base * 0.75);
-      sound.play(won ? 'win' : 'lose');
-      onFinishMatch(
-        {
-          myRole,
-          won,
-          bombsByMe: myBombsRef.current,
-          multiplier: state.multiplier,
-          ratingDelta,
-        },
-        serializeDoudizhu(state)
-      );
-    } else {
-      sound.play('win');
-      onFinishMatch(null);
-    }
-  }, [state, myIndex, onFinishMatch]);
+    if (myIndex >= 0 || canRunBots) onFinishMatch(serializeDoudizhu(state));
+  }, [state, myIndex, canRunBots, onFinishMatch]);
 
   // Bot turns (bidding & playing)
   useEffect(() => {
@@ -437,7 +421,18 @@ export function DoudizhuGame({
 
   const handleRestart = () => {
     sound.play('join');
-    if (onRequestRematch && !isSpectator) {
+    if (state.series && isBetweenCardRounds(state)) {
+      if (paused || !canRunBots || !canAdvanceRound) return;
+      pendingEmitRef.current = { urgent: true };
+      setSelectedIds(new Set());
+      setHintCursor(0);
+      setState({
+        ...createNewMatch(state.gameId + 1),
+        series: { ...state.series, round: state.series.round + 1 },
+      });
+      return;
+    }
+    if (onRequestRematch) {
       onRequestRematch(state.gameId + 1);
       return;
     }
@@ -451,6 +446,11 @@ export function DoudizhuGame({
     .filter(({ idx }) => idx !== myIndex);
 
   const landlordWon = state.winnerIndex !== null && state.winnerIndex === state.landlordIndex;
+  const betweenRounds = isBetweenCardRounds(state);
+  const seriesWins = state.series?.wins;
+  const resultSeats = players.map((seat, index) => ({ seat, index, wins: seriesWins?.[index] ?? 0 }));
+  if (seriesWins && !betweenRounds) resultSeats.sort((a, b) => b.wins - a.wins);
+  const seriesLeaders = resultSeats.filter(({ wins }) => seriesWins && wins === Math.max(...seriesWins));
   const mySeat = myIndex >= 0 ? players[myIndex] : undefined;
 
   if (players.length < 3) {
@@ -472,6 +472,7 @@ export function DoudizhuGame({
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white pb-2 border-b border-white/15">
             <div className="flex items-center gap-2.5 tabular-nums">
               <span className="font-bold text-[#FDE047]">배수 ×{state.multiplier}</span>
+              {state.series && <span className="font-bold">{state.series.round} / {state.series.limit}판</span>}
               <span aria-hidden="true" className="text-white/40">·</span>
               <span>{state.phase === 'bidding' ? '지주 경매 중' : '1:2 대결 중'}</span>
             </div>
@@ -618,7 +619,7 @@ export function DoudizhuGame({
             </div>
           ) : state.pile ? (
             <div className="flex flex-col items-center gap-2">
-              <div className="flex flex-wrap items-center justify-center gap-1">
+              <div key={state.pile.cards.map((card) => card.id).join('-')} className="card-table-drop flex flex-wrap items-center justify-center gap-1">
                 {state.pile.cards.map((card) => (
                   <PlayingCard key={card.id} card={card} size="md" />
                 ))}
@@ -774,17 +775,23 @@ export function DoudizhuGame({
               <header className="px-titlebar px-3 py-2 flex items-center gap-2">
                 <PixelIcon name="trophy" className="w-6 h-6" />
                 <h2 className="font-pixel-display text-lg text-[#153452]">
-                  {landlordWon ? '지주 승리!' : '소작농 팀 승리!'}
+                  {state.series && !betweenRounds ? '투지주 최종 결과'
+                    : `${state.series ? `${state.series.round}판 · ` : ''}${landlordWon ? '지주 승리!' : '소작농 팀 승리!'}`}
                 </h2>
               </header>
               <div className="p-4 space-y-3 bg-[#F4FAFF] text-xs">
+                {state.series && !betweenRounds && (
+                  <p className="font-bold">{seriesLeaders.length > 1 ? '공동 1위' : '우승'} · {seriesLeaders.map(({ seat }) => seat.nickname).join(', ')}</p>
+                )}
                 <p className="text-[#264B70] tabular-nums">
                   최종 배수 <strong>×{state.multiplier}</strong> · 내 폭탄 사용 <strong>{myBombsRef.current}회</strong>
                 </p>
                 <div className="divide-y divide-[#CBE1F6] border-2 border-[#6B95BD] bg-white">
-                  {players.map((seat, idx) => {
+                  {resultSeats.map(({ seat, index: idx, wins }) => {
                     const isL = idx === state.landlordIndex;
-                    const won = isL ? landlordWon : !landlordWon;
+                    const lastRoundWon = isL ? landlordWon : !landlordWon;
+                    const leading = state.series && !betweenRounds
+                      ? wins === resultSeats[0].wins : lastRoundWon;
                     return (
                       <div
                         key={seat.id}
@@ -795,26 +802,27 @@ export function DoudizhuGame({
                         <div className="flex items-center gap-2">
                           <PixelAvatar avatar={seat.avatar} className="w-6 h-6" />
                           <span>
-                            {seat.nickname} ({isL ? '지주' : '소작농'})
+                            {seat.nickname}{(!state.series || betweenRounds) && ` (${isL ? '지주' : '소작농'})`}
                           </span>
                         </div>
-                        <span className={won ? 'font-bold text-[#1E6B45]' : 'text-[#7A90A8]'}>
-                          {won ? '승리' : `패배 (${(state.hands[idx] ?? []).length}장 남음)`}
+                        <span className={leading ? 'font-bold text-[#1E6B45]' : 'text-[#7A90A8]'}>
+                          {state.series ? `${wins}승`
+                            : lastRoundWon ? '승리' : `패배 (${(state.hands[idx] ?? []).length}장 남음)`}
                         </span>
                       </div>
                     );
                   })}
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-2">
-                  {!canRematch && !isSpectator && (
+                  {betweenRounds && !canRunBots && (
                     <span className="text-xs text-[#4C6E91] mr-auto">방장이 다음 판을 시작합니다</span>
                   )}
-                  <button type="button" onClick={onBackToWaiting} className="px-btn h-10 px-4 font-bold">
+                  {!betweenRounds && <button type="button" onClick={onBackToWaiting} className="px-btn h-10 px-4 font-bold">
                     대기실로
-                  </button>
-                  {canRematch && (
-                    <button type="button" onClick={handleRestart} className="px-btn-gold h-10 px-5">
-                      다시 하기
+                  </button>}
+                  {(betweenRounds ? canRunBots : canRematch) && (
+                    <button type="button" disabled={betweenRounds && (paused || !canAdvanceRound)} onClick={handleRestart} className="px-btn-gold h-10 px-5">
+                      {betweenRounds ? '다음 판' : '다시 하기'}
                     </button>
                   )}
                 </div>
