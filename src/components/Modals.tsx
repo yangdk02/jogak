@@ -39,7 +39,7 @@ export function PixelModal({
   widthClass = 'max-w-md',
 }: {
   title: string;
-  onClose: () => void;
+  onClose?: () => void;
   children: ReactNode;
   footer?: ReactNode;
   widthClass?: string;
@@ -51,13 +51,13 @@ export function PixelModal({
       aria-modal="true"
       aria-label={title}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) onClose?.();
       }}
     >
       <div className={`px-window w-full ${widthClass} max-h-[88vh] flex flex-col`}>
         <header className="px-titlebar flex items-center justify-between px-3 py-2">
           <h2 className="font-pixel-display text-lg text-[#163656]">{title}</h2>
-          <button
+          {onClose && <button
             type="button"
             onClick={() => {
               sound.play('click');
@@ -67,7 +67,7 @@ export function PixelModal({
             className="px-win-ctrl text-xs"
           >
             ×
-          </button>
+          </button>}
         </header>
         <div className="p-4 overflow-y-auto px-scroll bg-[#F4FAFF]">{children}</div>
         {footer && <footer className="shrink-0 border-t-2 border-[#B9D7F2] bg-[#E9F4FE] px-4 py-2.5">{footer}</footer>}
@@ -390,6 +390,7 @@ export function ProfileModal({
   accountEmail,
   avatarWallet,
   isAdmin = false,
+  firstProfile = false,
   onSave,
   onPurchaseAvatarItem,
   onResetStats,
@@ -401,6 +402,7 @@ export function ProfileModal({
   accountEmail?: string | null;
   avatarWallet: AvatarWallet;
   isAdmin?: boolean;
+  firstProfile?: boolean;
   onSave: (nickname: string, avatar: AvatarId, bio: string, avatarStyle: AvatarStyle) => Promise<boolean>;
   onPurchaseAvatarItem: (item: AvatarItemId) => Promise<void>;
   onResetStats: () => void;
@@ -408,7 +410,7 @@ export function ProfileModal({
   onClose: () => void;
 }) {
   const formId = useId();
-  const [nickname, setNickname] = useState(profile.nickname);
+  const [nickname, setNickname] = useState(firstProfile ? '' : profile.nickname);
   const [avatar, setAvatar] = useState<AvatarId>(profile.avatar);
   const [bio, setBio] = useState(profile.bio);
   const [avatarStyle, setAvatarStyle] = useState(() => sanitizeAvatarStyle(profile.avatarStyle));
@@ -417,7 +419,7 @@ export function ProfileModal({
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    if (savingProfile) return;
+    if (savingProfile || (firstProfile && !nickname.trim())) return;
     const clean = nickname.trim().slice(0, 12) || profile.nickname;
     setSavingProfile(true);
     try {
@@ -429,12 +431,12 @@ export function ProfileModal({
 
   return (
     <PixelModal
-      title="내 프로필 및 전적"
-      onClose={() => { if (!savingProfile) onClose(); }}
+      title={firstProfile ? '프로필 설정' : '내 프로필 및 전적'}
+      onClose={firstProfile ? undefined : () => { if (!savingProfile) onClose(); }}
       widthClass="max-w-2xl"
       footer={(
         <div className="flex justify-end">
-          <button type="submit" form={formId} disabled={savingProfile} className="px-btn-primary h-9 px-4 text-xs font-bold">
+          <button type="submit" form={formId} disabled={savingProfile || (firstProfile && !nickname.trim())} className="px-btn-primary h-9 px-4 text-xs font-bold">
             {savingProfile ? '저장 중…' : '프로필 저장'}
           </button>
         </div>
@@ -477,6 +479,8 @@ export function ProfileModal({
                     id="prof-nick"
                     type="text"
                     maxLength={12}
+                    required={firstProfile}
+                    autoFocus={firstProfile}
                     value={nickname}
                     onChange={(e) => setNickname(e.target.value)}
                     className="px-input w-full h-9 px-2.5 text-xs"
@@ -523,18 +527,18 @@ export function ProfileModal({
               </div>
             </div>
 
-            <AvatarWardrobe
+            {!firstProfile && <AvatarWardrobe
               avatar={avatar}
               style={avatarStyle}
               wallet={avatarWallet}
               isAdmin={isAdmin}
               onChange={setAvatarStyle}
               onPurchase={onPurchaseAvatarItem}
-            />
+            />}
           </fieldset>
         </form>
 
-        <div>
+        {!firstProfile && <div>
           <div className="flex items-center justify-between mb-2">
             <h3 className="font-bold text-sm text-[#173758]">종목별 기록</h3>
             {!confirmReset ? (
@@ -569,9 +573,9 @@ export function ProfileModal({
             )}
           </div>
           <StatsSummaryGrid stats={profile.stats} />
-        </div>
+        </div>}
 
-        <div>
+        {!firstProfile && <div>
           <h3 className="font-bold text-sm text-[#173758] mb-2">최근 경기 기록</h3>
           {history.length === 0 ? (
             <p className="text-[#587B9D] py-4 text-center px-inset">
@@ -606,7 +610,7 @@ export function ProfileModal({
               ))}
             </div>
           )}
-        </div>
+        </div>}
       </div>
     </PixelModal>
   );

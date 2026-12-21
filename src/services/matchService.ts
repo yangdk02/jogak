@@ -1,4 +1,3 @@
-import { User } from 'firebase/auth';
 import { FirebaseError } from 'firebase/app';
 import {
   collection,
@@ -130,11 +129,11 @@ function generateId(prefix: string): string {
   return `${prefix}_${Date.now()}_${rand}`;
 }
 
-export async function ensureUserAccount(user: User): Promise<UserAccountDoc> {
-  const userPath = `users/${user.uid}`;
-  const lbPath = `leaderboard/${user.uid}`;
-  const userRef = doc(db, 'users', user.uid);
-  const lbRef = doc(db, 'leaderboard', user.uid);
+export async function loadUserAccount(uid: string): Promise<UserAccountDoc | null> {
+  const userPath = `users/${uid}`;
+  const lbPath = `leaderboard/${uid}`;
+  const userRef = doc(db, 'users', uid);
+  const lbRef = doc(db, 'leaderboard', uid);
 
   let snap;
   try {
@@ -143,68 +142,31 @@ export async function ensureUserAccount(user: User): Promise<UserAccountDoc> {
     handleFirestoreError(error, OperationType.GET, userPath);
   }
 
-  if (snap.exists()) {
-    const data = snap.data() as UserAccountDoc;
-    try {
-      const lbSnap = await getDoc(lbRef);
-      if (!lbSnap.exists()) {
-        const batch = writeBatch(db);
-        batch.set(lbRef, {
-          uid: user.uid,
-          nickname: sanitizeNickname(data.nickname),
-          avatar: sanitizeAvatar(data.avatar),
-          ...(data.avatarStyle ? { avatarStyle: sanitizeAvatarStyle(data.avatarStyle) } : {}),
-          stats: sanitizeStats(data.stats),
-          isPublic: true,
-          updatedAt: serverTimestamp(),
-        });
-        await batch.commit();
-      }
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, lbPath);
-    }
-    return data;
-  }
-
-  const initialNickname = sanitizeNickname(user.displayName, '하늘조각');
-  const initialStats = sanitizeStats(EMPTY_STATS);
-  const initialSettings = sanitizeSettings(DEFAULT_SETTINGS);
+  if (!snap.exists()) return null;
+  const data = snap.data() as UserAccountDoc;
 
   try {
-    const batch = writeBatch(db);
-    batch.set(userRef, {
-      uid: user.uid,
-      nickname: initialNickname,
-      avatar: 'cat',
-      bio: '',
-      activeMatchId: null,
-      settings: initialSettings,
-      stats: initialStats,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+    if ((await getDoc(lbRef)).exists()) return data;
+    await runTransaction(db, async (tx) => {
+      const entry = await tx.get(lbRef);
+      if (entry.exists()) return;
+      const current = await tx.get(userRef);
+      if (!current.exists()) return;
+      const account = current.data() as UserAccountDoc;
+      tx.set(lbRef, {
+        uid,
+        nickname: sanitizeNickname(account.nickname),
+        avatar: sanitizeAvatar(account.avatar),
+        ...(account.avatarStyle ? { avatarStyle: sanitizeAvatarStyle(account.avatarStyle) } : {}),
+        stats: sanitizeStats(account.stats),
+        isPublic: true,
+        updatedAt: serverTimestamp(),
+      });
     });
-    batch.set(lbRef, {
-      uid: user.uid,
-      nickname: initialNickname,
-      avatar: 'cat',
-      stats: initialStats,
-      isPublic: true,
-      updatedAt: serverTimestamp(),
-    });
-    await batch.commit();
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, userPath);
+    handleFirestoreError(error, OperationType.WRITE, lbPath);
   }
-
-  return {
-    uid: user.uid,
-    nickname: initialNickname,
-    avatar: 'cat',
-    bio: '',
-    activeMatchId: null,
-    settings: initialSettings,
-    stats: initialStats,
-  };
+  return data;
 }
 
 export async function updateUserProfile(
@@ -212,10 +174,11 @@ export async function updateUserProfile(
   nickname: string,
   avatar: AvatarId,
   bio: string,
-  avatarStyle: AvatarStyle
+  avatarStyle: AvatarStyle,
+  firstProfile = false,
 ): Promise<Pick<UserProfile, 'nickname' | 'avatar' | 'bio' | 'avatarStyle'>> {
   const profile = {
-    nickname: sanitizeNickname(nickname),
+    nickname: sanitizeNickname(nickname, firstProfile ? '' : undefined),
     avatar: sanitizeAvatar(avatar),
     bio: sanitizeBio(bio),
     avatarStyle: sanitizeAvatarStyle(avatarStyle),
@@ -224,16 +187,48 @@ export async function updateUserProfile(
   const lbRef = doc(db, 'leaderboard', uid);
 
   try {
-    await runTransaction(db, async (tx) => {
+    return await runTransaction(db, async (tx) => {
       const account = await tx.get(userRef);
-      const leaderboard = await tx.get(lbRef);
-      if (!account.exists()) throw new Error('User profile document does not exist.');
+      if (firstProfile && account.exists()) {
+        const existing = account.data() as UserAccountDoc;
+        return {
+          nickname: sanitizeNickname(existing.nickname),
+          avatar: sanitizeAvatar(existing.avatar),
+          bio: sanitizeBio(existing.bio),
+          avatarStyle: sanitizeAvatarStyle(existing.avatarStyle),
+        };
+      }
       const rankingProfile = {
         nickname: profile.nickname,
         avatar: profile.avatar,
         avatarStyle: profile.avatarStyle,
         updatedAt: serverTimestamp(),
       };
+      if (!account.exists()) {
+        if (!firstProfile || !profile.nickname) throw new Error('A nickname is required to create a profile.');
+        const stats = sanitizeStats(EMPTY_STATS);
+        tx.set(userRef, {
+          uid,
+          nickname: profile.nickname,
+          avatar: profile.avatar,
+          bio: profile.bio,
+          activeMatchId: null,
+          settings: sanitizeSettings(DEFAULT_SETTINGS),
+          stats,
+          createdAt: serverTimestamp(),
+          updatedAt: rankingProfile.updatedAt,
+        });
+        tx.set(lbRef, {
+          uid,
+          nickname: profile.nickname,
+          avatar: profile.avatar,
+          stats,
+          isPublic: true,
+          updatedAt: rankingProfile.updatedAt,
+        });
+        return { ...profile, avatarStyle: sanitizeAvatarStyle(undefined) };
+      }
+      const leaderboard = await tx.get(lbRef);
       tx.update(userRef, { ...profile, updatedAt: serverTimestamp() });
       if (leaderboard.exists()) tx.update(lbRef, rankingProfile);
       else tx.set(lbRef, {
@@ -242,8 +237,8 @@ export async function updateUserProfile(
         stats: sanitizeStats((account.data() as UserAccountDoc).stats),
         isPublic: true,
       });
+      return profile;
     });
-    return profile;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
   }

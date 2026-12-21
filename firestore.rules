@@ -773,6 +773,21 @@ service cloud.firestore {
           || (before.hostId == request.auth.uid && pSet.hasOnly([request.auth.uid]) && sSet.hasOnly([request.auth.uid])));
     }
 
+    function linkedMatchIsIdle(roomId, matchId, cutoff) {
+      let matchDoc = getAfter(/databases/$(database)/documents/matches/$(matchId));
+      return matchDoc == null || (matchDoc.data.roomId == roomId
+        && matchDoc.data.updatedAt is timestamp && matchDoc.data.updatedAt <= cutoff);
+    }
+
+    function isExpiredPublicRoom(roomId) {
+      let room = resource.data;
+      let cutoff = request.time - duration.value(2, 'h');
+      let matchId = room.get('activeMatchId', null);
+      return room.isPublic == true && room.updatedAt is timestamp && room.updatedAt <= cutoff
+        && ((room.status == 'waiting' && matchId == null)
+          || (room.status == 'playing' && isValidId(matchId) && linkedMatchIsIdle(roomId, matchId, cutoff)));
+    }
+
     function isValidRoomHeartbeat() {
       let before = resource.data;
       let after = request.resource.data;
@@ -1021,6 +1036,7 @@ service cloud.firestore {
       allow update: if isVerifiedUser() && isValidId(roomId) && isValidRoomUpdate(roomId);
       allow update: if isVerifiedUser() && isValidId(roomId) && isValidRoomHeartbeat();
       allow delete: if isVerifiedUser() && isValidId(roomId) && (isValidRoomDelete() || isAdmin());
+      allow delete: if isVerifiedUser() && isValidId(roomId) && isExpiredPublicRoom(roomId);
 
       match /messages/{messageId} {
         allow get: if isVerifiedUser() && isValidId(roomId) && isValidId(messageId) && isRoomMember(roomId);

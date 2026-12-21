@@ -98,6 +98,19 @@ export async function runDirtyDozenSuite() {
   const alice = testEnv.authenticatedContext('alice', { email: 'a@example.com', email_verified: true }).firestore();
   const bob = testEnv.authenticatedContext('bob', { email: 'b@example.com', email_verified: true }).firestore();
 
+  const newcomer = testEnv.authenticatedContext('newcomer', { email: 'new@example.com', email_verified: true }).firestore();
+  const newAccount = doc(newcomer, 'users', 'newcomer');
+  const newRanking = doc(newcomer, 'leaderboard', 'newcomer');
+  const newStats = { ...validStats, onecard: { games: 0, wins: 0, bankrupted: 0, oneCardCalls: 0 } };
+  await assertFails(setDoc(newAccount, { ...makeUser('newcomer'), nickname: '' }));
+  const registerProfile = writeBatch(newcomer);
+  registerProfile.set(newAccount, { ...makeUser('newcomer'), nickname: '새 닉네임', stats: newStats });
+  registerProfile.set(newRanking, {
+    uid: 'newcomer', nickname: '새 닉네임', avatar: 'cat',
+    stats: newStats, isPublic: true, updatedAt: serverTimestamp(),
+  });
+  await assertSucceeds(registerProfile.commit());
+
   // Seed valid alice & bob
   await assertSucceeds(setDoc(doc(alice, 'users', 'alice'), makeUser('alice')));
   await assertSucceeds(setDoc(doc(bob, 'users', 'bob'), makeUser('bob')));
@@ -371,6 +384,35 @@ export async function runDirtyDozenSuite() {
   mpStart.update(aliceRef, { activeMatchId: 'mp-1', updatedAt: serverTimestamp() });
   mpStart.update(roomRefAlice, { status: 'playing', activeMatchId: 'mp-1', updatedAt: serverTimestamp() });
   await assertSucceeds(mpStart.commit());
+
+  // A lobby visitor can remove idle rooms without accessing or modifying games.
+  const idle = new Date(Date.now() - 121 * 60_000);
+  const recent = new Date(Date.now() - 119 * 60_000);
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const seed = context.firestore();
+    const waiting = {
+      status: 'waiting', isPublic: true, participantIds: ['alice'], spectatorIds: [],
+      hostId: 'alice', activeMatchId: null, updatedAt: idle,
+    };
+    await setDoc(doc(seed, 'rooms', 'idle-waiting'), waiting);
+    await setDoc(doc(seed, 'rooms', 'recent-waiting'), { ...waiting, updatedAt: recent });
+    await setDoc(doc(seed, 'rooms', 'unlisted-waiting'), { ...waiting, isPublic: false });
+    await setDoc(doc(seed, 'rooms', 'idle-playing'), { ...waiting, status: 'playing', activeMatchId: 'idle-match' });
+    await setDoc(doc(seed, 'matches', 'idle-match'), {
+      ...mpMatchPayload, matchId: 'idle-match', roomId: 'idle-playing', updatedAt: idle,
+    });
+    await updateDoc(doc(seed, 'rooms', 'room_mp1'), { updatedAt: idle });
+  });
+  await assertFails(deleteDoc(doc(anon, 'rooms', 'idle-waiting')));
+  await assertFails(deleteDoc(doc(charlie, 'rooms', 'recent-waiting')));
+  await assertFails(deleteDoc(doc(charlie, 'rooms', 'unlisted-waiting')));
+  await assertFails(deleteDoc(roomRefCharlie));
+  await assertFails(getDoc(doc(charlie, 'matches', 'idle-match')));
+  await assertFails(deleteDoc(doc(charlie, 'matches', 'idle-match')));
+  await assertSucceeds(deleteDoc(doc(charlie, 'rooms', 'idle-waiting')));
+  await assertSucceeds(deleteDoc(doc(charlie, 'rooms', 'idle-playing')));
+  const preservedMatch = await assertSucceeds(getDoc(doc(alice, 'matches', 'idle-match')));
+  if (!preservedMatch.exists()) throw new Error('Idle room cleanup removed the saved match');
 
   // Bob binds activeMatchId; outsider Charlie cannot read match until joining as spectator
   await assertSucceeds(updateDoc(bobRef, { activeMatchId: 'mp-1', updatedAt: serverTimestamp() }));

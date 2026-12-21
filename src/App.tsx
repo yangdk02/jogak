@@ -48,7 +48,7 @@ import {
   CancelProposalLimitError,
   MatchControlLostError,
   concludeMatchTransaction,
-  ensureUserAccount,
+  loadUserAccount,
   fetchLeaderboard,
   fetchUserHistory,
   purchaseAvatarItem,
@@ -240,6 +240,7 @@ export default function App() {
   const [createRoomGame, setCreateRoomGame] = useState<GameType | null | undefined>(undefined);
   const [passwordTarget, setPasswordTarget] = useState<{ room: GameRoom; asSpectator: boolean } | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [profileSetupRequired, setProfileSetupRequired] = useState(false);
   const [avatarWallet, setAvatarWallet] = useState(EMPTY_AVATAR_WALLET);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [rulesGame, setRulesGame] = useState<GameType | null>(null);
@@ -390,6 +391,7 @@ export default function App() {
         setExitModalOpen(false);
         setLeaveModalOpen(false);
         setProfileOpen(false);
+        setProfileSetupRequired(false);
         setAuthReady(true);
         return;
       }
@@ -424,20 +426,17 @@ export default function App() {
 
     (async () => {
       try {
-        await ensureUserAccount(fbUser);
+        const account = await loadUserAccount(uid);
         if (cancelled) return;
-        const [hist, lb] = await Promise.all([fetchUserHistory(uid), fetchLeaderboard()]);
-        if (cancelled) return;
-        setHistory(hist);
-        setRemoteLeaderboard(lb);
-        setAccountReady(true);
+        setProfileSetupRequired(account === null);
 
         const userPath = `users/${uid}`;
         unsubUser = onSnapshot(
           doc(db, 'users', uid),
           { includeMetadataChanges: true },
           (snap) => {
-            if (!snap.exists()) return;
+            if (!snap.exists() || (!receivedInitialAccountRef.current
+                && (snap.metadata.hasPendingWrites || (account === null && snap.metadata.fromCache)))) return;
             const data = snap.data() as UserAccountDoc;
             const cleanSettings = sanitizeSettings(data.settings);
             setProfile({
@@ -463,6 +462,15 @@ export default function App() {
             if (!receivedInitialAccountRef.current) {
               receivedInitialAccountRef.current = true;
               setViewedMatchId(matchId);
+              setProfileSetupRequired(false);
+              setAccountReady(true);
+              void Promise.all([fetchUserHistory(uid), fetchLeaderboard()]).then(([hist, lb]) => {
+                if (cancelled) return;
+                setHistory(hist);
+                setRemoteLeaderboard(lb);
+              }).catch((error) => {
+                if (!cancelled) surfaceAsyncError(error);
+              });
             }
           },
           (error) => {
@@ -1076,16 +1084,21 @@ export default function App() {
     invitationClock - invitation.createdAt < INVITATION_WINDOW_MS
   ));
 
+  const cleanupInLobby = activeTab === 'lobby' && !displayedRoom && !minimized;
+
   // 8. Real-time Firestore room list, active room, spectated match & chat subscriptions
   useEffect(() => {
     if (!accountReady || !uid) {
       setRooms([]);
       return;
     }
-    return subscribeRooms(uid, setRooms, (err) =>
-      handleRealtimeSubError(err, '열린 방 목록을 불러오지 못했습니다.')
+    return subscribeRooms(
+      uid,
+      setRooms,
+      (err) => handleRealtimeSubError(err, '열린 방 목록을 불러오지 못했습니다.'),
+      cleanupInLobby,
     );
-  }, [accountReady, uid, handleRealtimeSubError]);
+  }, [accountReady, uid, handleRealtimeSubError, cleanupInLobby]);
 
   useEffect(() => {
     if (!accountReady || !uid || !activeRoomId || activeRoom?.status !== 'waiting') return;
@@ -2339,7 +2352,7 @@ export default function App() {
     async (nickname: string, avatar: AvatarId, bio: string, avatarStyle: AvatarStyle) => {
       if (!uid) return false;
       try {
-        const saved = await updateUserProfile(uid, nickname, avatar, bio, avatarStyle);
+        const saved = await updateUserProfile(uid, nickname, avatar, bio, avatarStyle, profileSetupRequired);
         setProfile((current) => ({ ...current, ...saved }));
         setRemoteLeaderboard((entries) => entries.map((entry) => entry.id === uid ? {
           ...entry, nickname: saved.nickname, avatar: saved.avatar, avatarStyle: saved.avatarStyle,
@@ -2353,7 +2366,7 @@ export default function App() {
         return false;
       }
     },
-    [uid, showToast, showMatchActionError]
+    [uid, profileSetupRequired, showToast, showMatchActionError]
   );
 
   const handlePurchaseAvatarItem = useCallback(async (item: AvatarItemId) => {
@@ -2590,12 +2603,12 @@ export default function App() {
 
           {!isSignedInReady ? (
             <div className="flex-1 min-h-0 flex flex-col bg-[#F4FAFF]">
-              <AuthGate
+              {!profileSetupRequired && <AuthGate
                 loading={!authReady || (Boolean(fbUser) && !accountReady)}
                 signingIn={signingIn}
                 error={authError}
                 onSignIn={handleSignIn}
-              />
+              />}
             </div>
           ) : (
             <>
@@ -3270,8 +3283,9 @@ export default function App() {
         />
       )}
 
-      {profileOpen && (
+      {(profileSetupRequired || profileOpen) && (
         <ProfileModal
+          firstProfile={profileSetupRequired}
           profile={profile}
           history={history}
           accountEmail={fbUser?.email}

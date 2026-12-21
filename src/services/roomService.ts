@@ -38,6 +38,7 @@ import {
 const MAX_SPECTATORS = 12;
 const ROOM_LIST_LIMIT = 50;
 const CHAT_MESSAGE_LIMIT = 60;
+const ROOM_IDLE_LIMIT_MS = 2 * 60 * 60 * 1000;
 
 function generateRoomId(): string {
   const rand = Math.random().toString(36).slice(2, 8);
@@ -597,21 +598,51 @@ export async function syncProfileInRoom(
   }
 }
 
+function isStalePublicRoom(room: RoomDoc, cutoff: number): boolean {
+  return room.isPublic && (room.status === 'waiting' || room.status === 'playing')
+    && room.updatedAt instanceof Timestamp && room.updatedAt.toMillis() <= cutoff;
+}
+
+async function removeStalePublicRoom(roomId: string, cutoff: number): Promise<void> {
+  const roomRef = doc(db, 'rooms', roomId);
+  await runTransaction(db, async (tx) => {
+    const current = await tx.get(roomRef);
+    if (!current.exists() || !isStalePublicRoom(current.data() as RoomDoc, cutoff)) return;
+    // A lobby visitor cannot read other players' matches. The delete rule checks
+    // the linked match's activity at commit time without exposing its contents.
+    tx.delete(roomRef);
+  });
+}
+
 export function subscribeRooms(
   uid: string,
   onData: (rooms: GameRoom[]) => void,
-  onError: (error: unknown) => void
+  onError: (error: unknown) => void,
+  cleanupInLobby: boolean,
 ): Unsubscribe {
   const q = query(collection(db, 'rooms'), where('isPublic', '==', true), limit(ROOM_LIST_LIMIT));
+  const attempted = new Set<string>();
   return onSnapshot(
     q,
+    { includeMetadataChanges: cleanupInLobby },
     (snap) => {
+      const cutoff = Date.now() - ROOM_IDLE_LIMIT_MS;
       const list = snap.docs
         .flatMap((d) => {
           const data = d.data() as RoomDoc;
           if (isEmptyWaitingRoom(data)) {
             if (!snap.metadata.fromCache) void leaveRoom(d.id, uid).catch(onError);
             return [];
+          }
+          if (cleanupInLobby && !snap.metadata.fromCache && !d.metadata.hasPendingWrites
+              && isStalePublicRoom(data, cutoff) && !attempted.has(d.id)) {
+            attempted.add(d.id);
+            void removeStalePublicRoom(d.id, cutoff).catch((error: { code?: string }) => {
+              // A recent match turn or a concurrent room change can reject cleanup.
+              if (error.code !== 'permission-denied' && error.code !== 'not-found') {
+                console.warn('Could not clean up an idle room', error);
+              }
+            });
           }
           return [{
             room: hydrateRoomDoc(data, uid),
