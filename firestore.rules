@@ -322,12 +322,16 @@ service cloud.firestore {
     function isValidRoomLinkDocs(matchId, data, roomBefore, roomAfter) {
       return roomBefore.hostId == request.auth.uid
         && roomBefore.status == 'waiting'
-        && roomBefore.activeMatchId == null
+        && roomBefore.get('activeMatchId', null) == null
         && roomAfter.status == 'playing'
         && roomAfter.activeMatchId == matchId
         && (
           !data.keys().hasAny(['participantIds'])
-          || data.participantIds.toSet().hasOnly(roomBefore.participantIds.concat([request.auth.uid]))
+          || (
+            data.participantIds is list
+            && roomBefore.participantIds is list
+            && data.participantIds.toSet().hasOnly(roomBefore.participantIds.toSet().union([request.auth.uid].toSet()))
+          )
         );
     }
 
@@ -342,7 +346,7 @@ service cloud.firestore {
       let user = /databases/$(database)/documents/users/$(request.auth.uid);
       return data.keys().hasAll(['matchId', 'ownerId', 'roomCode', 'roomTitle', 'game', 'maxPlayers', 'status', 'endReason', 'controllerId', 'revision', 'seats', 'gameState', 'cancelProposal', 'cancelAttempts', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['matchId', 'ownerId', 'roomCode', 'roomTitle', 'game', 'maxPlayers', 'status', 'endReason', 'controllerId', 'revision', 'seats', 'gameState', 'cancelProposal', 'cancelAttempts', 'createdAt', 'updatedAt', 'botSpeed', 'roomId', 'participantIds'])
-        && isValidBotSpeed(data.get('botSpeed', 'normal'))
+        && (!data.keys().hasAny(['botSpeed']) || isValidBotSpeed(data.botSpeed))
         && data.matchId == matchId && isValidId(data.ownerId) && data.ownerId == request.auth.uid
         && data.status == 'playing' && data.endReason == null
         && data.revision is int && data.revision == 0
@@ -364,7 +368,8 @@ service cloud.firestore {
           )
         )
         && (!data.keys().hasAny(['roomId']) || (isValidId(data.roomId) && isValidRoomLinkOnCreate(matchId, data)))
-        && get(user).data.activeMatchId == null
+        && exists(user)
+        && get(user).data.get('activeMatchId', null) == null
         && getAfter(user).data.activeMatchId == matchId
         && isValidGameState(data.game, data.gameState);
     }
@@ -590,6 +595,13 @@ service cloud.firestore {
       );
     }
 
+    function isValidRoomStartMatch(roomId, matchId) {
+      let matchData = getAfter(/databases/$(database)/documents/matches/$(matchId)).data;
+      return matchData.status == 'playing'
+        && matchData.ownerId == request.auth.uid
+        && matchData.get('roomId', null) == roomId;
+    }
+
     function isValidRoomUpdate(roomId) {
       let before = resource.data;
       let after = request.resource.data;
@@ -618,11 +630,9 @@ service cloud.firestore {
         || (
           before.status == 'waiting' && after.status == 'playing'
           && before.hostId == request.auth.uid
-          && before.activeMatchId == null && isValidId(after.activeMatchId)
+          && before.get('activeMatchId', null) == null && isValidId(after.activeMatchId)
           && changed.hasOnly(['status', 'activeMatchId', 'updatedAt'])
-          && getAfter(/databases/$(database)/documents/matches/$(after.activeMatchId)).data.status == 'playing'
-          && getAfter(/databases/$(database)/documents/matches/$(after.activeMatchId)).data.ownerId == request.auth.uid
-          && getAfter(/databases/$(database)/documents/matches/$(after.activeMatchId)).data.get('roomId', null) == roomId
+          && isValidRoomStartMatch(roomId, after.activeMatchId)
         )
         || (
           before.status == 'playing'
@@ -764,7 +774,7 @@ service cloud.firestore {
           && isValidCancelQuotaUpdate(before.get('cancelQuota', null), after.cancelQuota))
         || (
           changed.hasOnly(['activeMatchId', 'updatedAt'])
-          && before.activeMatchId == null && isValidId(after.activeMatchId)
+          && before.get('activeMatchId', null) == null && isValidId(after.activeMatchId)
           && isPlayingMatchForUserAfterWrite(after.activeMatchId)
         )
         || (

@@ -285,19 +285,29 @@ export async function startMatchTransaction(params: {
   const cleanTitle = roomTitle.trim().slice(0, 40) || '보드게임 방';
   const cleanMax = clampInt(maxPlayers, 1, 6);
 
+  let opType: OperationType = OperationType.CREATE;
+  let opPath = `matches/${matchId}`;
+
   try {
     return await runTransaction(db, async (tx) => {
+      opType = OperationType.GET;
+      opPath = `users/${uid}`;
       const userSnap = await tx.get(userRef);
+      if (roomRef) {
+        opPath = `rooms/${roomId}`;
+      }
       const roomSnap = roomRef ? await tx.get(roomRef) : null;
       if (!userSnap.exists()) {
         throw new Error('User account document does not exist.');
       }
       const userData = userSnap.data() as UserAccountDoc;
-      if (userData.activeMatchId) {
+      if (typeof userData.activeMatchId === 'string' && userData.activeMatchId.length > 0) {
         return { lockedMatchId: userData.activeMatchId };
       }
 
-      let finalSeats = seats.slice(0, 6).map(sanitizeSeat);
+      let finalSeats = seats.slice(0, 6).map((s) =>
+        sanitizeSeat({ ...s, avatar: sanitizeAvatar(s.avatar) })
+      );
       let finalGame = game;
       let finalCode = cleanCode;
       let finalTitle = cleanTitle;
@@ -312,13 +322,15 @@ export async function startMatchTransaction(params: {
         if (roomData.hostId !== uid) {
           return { error: 'not_host' };
         }
-        if (roomData.status !== 'waiting' || roomData.activeMatchId !== null) {
+        if (roomData.status !== 'waiting' || (roomData.activeMatchId ?? null) !== null) {
           return { error: 'room_not_waiting' };
         }
-        finalSeats = roomData.seats.slice(0, 6).map((s) => sanitizeSeat({ ...s }));
+        finalSeats = roomData.seats.slice(0, 6).map((s) =>
+          sanitizeSeat({ ...s, avatar: sanitizeAvatar(s.avatar) })
+        );
         finalGame = roomData.game;
-        finalCode = roomData.code.trim().slice(0, 12) || cleanCode;
-        finalTitle = roomData.title.trim().slice(0, 40) || cleanTitle;
+        finalCode = (roomData.code ?? '').trim().slice(0, 12) || cleanCode;
+        finalTitle = (roomData.title ?? '').trim().slice(0, 40) || cleanTitle;
         finalMax = clampInt(roomData.maxPlayers, 1, 6);
         finalBotSpeed = normalizeBotSpeed(roomData.botSpeed, 'normal');
         const meta = GAME_META[finalGame];
@@ -337,10 +349,27 @@ export async function startMatchTransaction(params: {
         participantIds.unshift(uid);
       }
 
+      const cleanOptions = options
+        ? {
+            ...options,
+            ...(options.prevClasses
+              ? {
+                  prevClasses: Object.fromEntries(
+                    Object.entries(options.prevClasses).slice(0, 6)
+                  ),
+                }
+              : {}),
+          }
+        : undefined;
+
       const gameState =
         !roomRef && initialGameState
           ? initialGameState
-          : createInitialGameState(finalGame, finalSeats.length, options);
+          : createInitialGameState(finalGame, finalSeats.length, cleanOptions);
+
+      const cleanControllerId = /^[a-zA-Z0-9_-]{1,64}$/.test(controllerId)
+        ? controllerId
+        : `tab-${Date.now()}`;
 
       const payload: MatchDoc = {
         matchId,
@@ -351,7 +380,7 @@ export async function startMatchTransaction(params: {
         maxPlayers: finalMax,
         status: 'playing',
         endReason: null,
-        controllerId,
+        controllerId: cleanControllerId,
         botSpeed: finalBotSpeed,
         revision: 0,
         seats: finalSeats,
@@ -362,6 +391,8 @@ export async function startMatchTransaction(params: {
         ...(roomId || participantIds.length > 1 ? { participantIds } : {}),
       };
 
+      opType = OperationType.CREATE;
+      opPath = `matches/${matchId}`;
       tx.set(matchRef, {
         ...payload,
         createdAt: serverTimestamp(),
@@ -381,7 +412,7 @@ export async function startMatchTransaction(params: {
       return { match: payload };
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `matches/${matchId}`);
+    handleFirestoreError(error, opType, opPath);
   }
 }
 
