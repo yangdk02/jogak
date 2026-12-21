@@ -1,0 +1,19 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "roomConnections": {
+      "$roomId": {
+        "$uid": {
+          "$connectionId": {
+            ".write": "auth != null && auth.uid === $uid && auth.token.email_verified === true && $roomId.matches(/^[A-Za-z0-9_-]{1,128}$/) && $connectionId.matches(/^[A-Za-z0-9_-]{20}$/) && newData.exists()",
+            ".validate": "newData.hasChildren(['online', 'at'])",
+            "online": { ".validate": "newData.isBoolean()" },
+            "at": { ".validate": "newData.isNumber() && newData.val() >= now - 5000 && newData.val() <= now" },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    }
+  }
+}
