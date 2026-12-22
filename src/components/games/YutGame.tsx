@@ -8,14 +8,7 @@ import {
 import { OverflowText } from '../OverflowText';
 import { sound } from '../../utils/sound';
 import { YutPlayerCards, YutToken } from './YutPlayerCards';
-import { PixelYutBoard, PixelYutStick } from './YutArtwork';
-
-const major = new Set([0, 5, 10, 15, 22]);
-const nodes = [
-  [90,90],[90,74],[90,58],[90,42],[90,26],[90,10],[74,10],[58,10],[42,10],[26,10],
-  [10,10],[10,26],[10,42],[10,58],[10,74],[10,90],[26,90],[42,90],[58,90],[74,90],
-  [77,23],[64,36],[50,50],[36,64],[23,77],[23,23],[36,36],[64,64],[77,77],
-];
+import { PixelYutBoard, PixelYutStick, YUT_MAJOR_NODES as major, YUT_NODES as nodes } from './YutArtwork';
 const resultName = (steps: YutSteps) => `${YUT_LABEL[steps]} (${steps > 0 ? '+' : ''}${steps})`;
 const THROW_DURATION_MS = 780;
 

@@ -25,6 +25,7 @@ import {
 import fs from 'fs';
 import { createInitialGameState } from './src/types/match';
 import { createYutState, moveYut, throwYut } from './src/engines/yut';
+import { initialEggState } from './src/engines/eggBoom';
 
 const PROJECT_ID = 'jogak-rules-test';
 
@@ -607,6 +608,37 @@ export async function runDirtyDozenSuite() {
   await assertSucceeds(updateDoc(doc(alice, 'matches', yutFourId), {
     gameState: afterCapture, revision: 1, updatedAt: serverTimestamp(),
   }));
+
+  const eggId = 'egg-private-hand';
+  const eggMatch = (client: typeof alice) => doc(client, 'matches', eggId);
+  const eggHand = (client: typeof alice, uid: string) => doc(client, 'matches', eggId, 'eggHands', uid);
+  const eggRequest = (client: typeof alice, uid: string) => doc(client, 'matches', eggId, 'eggRequests', uid);
+  const egg = { ...initialEggState(), phase: 'playing', turnIndex: 1, counts: [27, 27, 27, 27] };
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const store = context.firestore();
+    await setDoc(eggMatch(store), {
+      ...makeMatch(eggId, 'alice'), game: 'eggboom', maxPlayers: 4, revision: 1,
+      seats: [aliceSeat, bobSeat, botSeat, { ...botSeat, id: 'egg-bot-4' }],
+      roomId: 'egg-spectator-room', participantIds: ['alice', 'bob'], gameState: egg,
+    });
+    await setDoc(doc(store, 'rooms', 'egg-spectator-room'), { spectatorIds: ['charlie'] });
+    await setDoc(eggHand(store, 'alice'), { cards: [0], offer: null, round: 1, revision: 1 });
+    await setDoc(eggHand(store, 'bob'), { cards: [1], offer: null, round: 1, revision: 1 });
+  });
+  await assertSucceeds(getDoc(eggHand(bob, 'bob')));
+  await assertSucceeds(getDoc(eggHand(alice, 'bob')));
+  await assertFails(getDoc(eggHand(bob, 'alice')));
+  await assertSucceeds(getDoc(eggMatch(charlie)));
+  await assertFails(getDoc(eggHand(charlie, 'alice')));
+  await assertFails(getDocs(collection(bob, 'matches', eggId, 'eggHands')));
+  await assertFails(updateDoc(eggHand(bob, 'bob'), { cards: [2] }));
+  await assertFails(updateDoc(eggMatch(bob), { revision: 2, gameState: { ...egg, level: 14 }, updatedAt: serverTimestamp() }));
+  const eggPlay = { action: { type: 'play', cards: [1] }, revision: 1, createdAt: serverTimestamp() };
+  await assertFails(setDoc(eggRequest(alice, 'alice'), eggPlay));
+  await assertFails(setDoc(eggRequest(bob, 'bob'), { ...eggPlay, revision: 0 }));
+  await assertSucceeds(setDoc(eggRequest(bob, 'bob'), eggPlay));
+  await assertFails(setDoc(eggRequest(bob, 'bob'), eggPlay));
+  await assertSucceeds(deleteDoc(eggRequest(alice, 'bob')));
 
   await testEnv.cleanup();
 }

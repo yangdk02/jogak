@@ -1,4 +1,6 @@
 import { AvatarId, GameType } from '../types/game';
+import { CardGameBanner } from './CardBanners';
+import { PixelYutBanner } from './games/YutArtwork';
 
 export function PixelLogo({ className = 'w-7 h-7' }: { className?: string }) {
   return <img src="/jogak-icon.png" className={`${className} [image-rendering:pixelated]`} alt="" />;
@@ -387,58 +389,11 @@ export function YachtBanner({ className = 'w-full h-36' }: { className?: string 
   );
 }
 
-function OneCardBanner({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 200 100"
-      shapeRendering="crispEdges"
-      className={className}
-      aria-hidden="true"
-    >
-      <rect width="200" height="100" fill="#1E5B58" />
-      <rect x="0" y="76" width="200" height="24" fill="#133D3B" />
-      <rect x="10" y="10" width="180" height="80" fill="none" stroke="#8CE0DA" strokeWidth="2" strokeDasharray="4 4" opacity="0.45" />
-      {/* Card stack */}
-      <g transform="translate(34,20)">
-        <rect x="0" y="0" width="38" height="54" fill="#FFFFFF" stroke="#182B40" strokeWidth="3" />
-        <rect x="6" y="6" width="8" height="8" fill="#182B40" />
-        <rect x="15" y="22" width="8" height="10" fill="#182B40" />
-        <rect x="11" y="26" width="16" height="6" fill="#182B40" />
-      </g>
-      {/* Red 7 card */}
-      <g transform="translate(76,14)">
-        <rect x="0" y="0" width="42" height="60" fill="#FFFDF7" stroke="#D97706" strokeWidth="3" />
-        <rect x="6" y="6" width="12" height="4" fill="#C92A2A" />
-        <rect x="14" y="10" width="4" height="10" fill="#C92A2A" />
-        <rect x="16" y="26" width="10" height="10" fill="#C92A2A" />
-        <rect x="19" y="22" width="4" height="18" fill="#C92A2A" />
-      </g>
-      {/* Joker attack card */}
-      <g transform="translate(124,22)">
-        <rect x="0" y="0" width="40" height="54" fill="#FEF2F2" stroke="#B91C1C" strokeWidth="3" />
-        <rect x="8" y="10" width="8" height="8" fill="#7C3AED" />
-        <rect x="24" y="10" width="8" height="8" fill="#DC2626" />
-        <rect x="10" y="20" width="20" height="14" fill="#FDE68A" />
-        <rect x="13" y="24" width="4" height="4" fill="#182B40" />
-        <rect x="23" y="24" width="4" height="4" fill="#182B40" />
-        <rect x="13" y="30" width="14" height="3" fill="#DC2626" />
-        <rect x="8" y="38" width="24" height="6" fill="#7C3AED" />
-      </g>
-    </svg>
-  );
-}
-
 export function GameBanner({ game, className }: { game: GameType; className?: string }) {
-  if (game === 'yut') return (
-    <div className={`grid place-items-center bg-[#9ec5a4] ${className ?? ''}`} aria-hidden="true">
-      <div className="flex h-3/5 w-3/5 items-center justify-center gap-[8%] border-4 border-[#795338] bg-[#fae5b5] shadow-[3px_3px_0_#42694d]">
-        {[0, 1, 2, 3].map((i) => <span key={i} className={`h-3/5 w-[7%] rotate-[-18deg] border-2 border-[#68462f] ${i % 2 ? 'bg-[#a8744e]' : 'bg-[#ffe0a0]'}`} />)}
-      </div>
-    </div>
-  );
+  if (game === 'eggboom' || game === 'onecard') return <CardGameBanner game={game} className={className} />;
+  if (game === 'yut') return <PixelYutBanner className={className} />;
   if (game === 'daifugo') return <DaifugoBanner className={className} />;
   if (game === 'doudizhu') return <DoudizhuBanner className={className} />;
-  if (game === 'onecard') return <OneCardBanner className={className} />;
   return <YachtBanner className={className} />;
 }
 
@@ -523,6 +478,7 @@ export function PixelIcon({
 }
 
 export function GameIcon({ game, className }: { game: GameType; className?: string }) {
+  if (game === 'eggboom') return <PixelIcon name="cards" className={className} />;
   if (game === 'yut') return <span aria-hidden="true" className={`inline-flex items-center justify-center gap-[10%] ${className ?? ''}`}>
     <span className="h-[75%] w-1/4 rotate-[-18deg] border border-[#70472d] bg-[#f3d18a]" />
     <span className="h-[75%] w-1/4 rotate-[-18deg] border border-[#70472d] bg-[#b38256]" />

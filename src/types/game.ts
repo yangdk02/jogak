@@ -1,6 +1,6 @@
 import type { AvatarStyle } from './avatar';
 
-export type GameType = 'daifugo' | 'doudizhu' | 'yacht' | 'onecard' | 'yut';
+export type GameType = 'daifugo' | 'doudizhu' | 'yacht' | 'onecard' | 'yut' | 'eggboom';
 
 export type MainTab = 'lobby' | 'games' | 'ranking';
 
@@ -59,6 +59,7 @@ export interface PlayerStats {
   yacht: YachtStats;
   onecard: OneCardStats;
   yut?: { games: number; wins: number };
+  eggboom?: { games: number; wins: number };
 }
 
 export interface UserProfile {
@@ -289,6 +290,18 @@ export const GAME_META: Record<
       '3은 같은 문양의 2·일반 A 공격만 상쇄할 수 있습니다(♠A·조커 방어 불가).',
       '7은 문양 변경, J는 점프, Q는 리버스(2인 시 한 번 더), K는 같은 문양·숫자 한 장 더 내기입니다.',
       '손패가 1장이 되면 원카드! 버튼을 눌러야 하며, 다음 사람이 행동하기 전에 잡히면 벌칙 1장을 받습니다.',
+    ],
+  },
+  eggboom: {
+    name: '에그 붐', genre: '2:2 카드 대결', playersLabel: '4인 고정', minPlayers: 4, maxPlayers: 4, defaultPlayers: 4,
+    shortDesc: '마주 앉은 짝과 손패를 비우고 A급을 돌파하는 팀전',
+    rules: [
+      '트럼프 두 덱에서 각자 27장을 받습니다. 마주 보는 사람이 같은 팀입니다.',
+      '현재 급수의 하트 두 장은 주패입니다. 조커를 제외한 숫자와 무늬로 쓸 수 있습니다.',
+      '같은 족보에서 더 강한 패를 내거나 넘깁니다. 폭탄은 일반 패를 이깁니다.',
+      '1등 팀은 짝의 순위에 따라 2등이면 3급, 3등이면 2급, 4등이면 1급 오릅니다.',
+      '다음 판에는 지난 순위에 따라 가장 높은 패를 내주고 10 이하 한 장을 돌려받습니다. 주패를 내줄 수 없고 조건에 따라 교환이 면제됩니다.',
+      'A급에서 시작한 팀이 1·2등이나 1·3등을 하면 경기에서 이깁니다.',
     ],
   },
   yut: {

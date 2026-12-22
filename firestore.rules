@@ -46,7 +46,7 @@ service cloud.firestore {
 
     function isValidGame(game) {
       return game is string && game.size() >= 1 && game.size() <= 16
-        && game in ['daifugo', 'doudizhu', 'yacht', 'onecard', 'yut'];
+        && game in ['daifugo', 'doudizhu', 'yacht', 'onecard', 'yut', 'eggboom'];
     }
 
     function isValidBotSpeed(speed) {
@@ -113,13 +113,15 @@ service cloud.firestore {
     function isValidStats(st) {
       return st is map
         && st.keys().hasAll(['daifugo', 'doudizhu', 'yacht'])
-        && st.keys().hasOnly(['daifugo', 'doudizhu', 'yacht', 'onecard', 'yut'])
+        && st.keys().hasOnly(['daifugo', 'doudizhu', 'yacht', 'onecard', 'yut', 'eggboom'])
         && isValidDaifugoStats(st.daifugo)
         && isValidDoudizhuStats(st.doudizhu)
         && isValidYachtStats(st.yacht)
         && (!st.keys().hasAny(['onecard']) || isValidOneCardStats(st.onecard))
         && (!st.keys().hasAny(['yut']) || (st.yut.keys().hasOnly(['games', 'wins'])
-          && isNonNegInt(st.yut.games, 1000000) && isNonNegInt(st.yut.wins, st.yut.games)));
+          && isNonNegInt(st.yut.games, 1000000) && isNonNegInt(st.yut.wins, st.yut.games)))
+        && (!st.keys().hasAny(['eggboom']) || (st.eggboom.keys().hasOnly(['games', 'wins'])
+          && isNonNegInt(st.eggboom.games, 1000000) && isNonNegInt(st.eggboom.wins, st.eggboom.games)));
     }
 
     function isValidUserAccount(data, userId) {
@@ -466,6 +468,64 @@ service cloud.firestore {
       return controllerId is string && controllerId.matches('^[a-zA-Z0-9_-]{1,64}$');
     }
 
+    function isInitialEgg(data) {
+      return data.maxPlayers == 4 && data.seats.size() == 4
+        && data.gameState == {'phase':'dealing', 'round':1, 'levels':[2,2], 'level':2,
+          'turnIndex':0, 'counts':[0,0,0,0], 'order':[], 'passed':[], 'pile':null,
+          'exchanges':[], 'exchangeIndex':0, 'lead':0, 'notice':null, 'wonSide':-1};
+    }
+
+    function hasValidEggPile(pile) {
+      return pile == null || (pile.keys().hasOnly(['seat','cards','play'])
+        && isNonNegInt(pile.seat, 3) && pile.cards is list && pile.cards.size() <= 10
+        && pile.play.keys().hasOnly(['kind','rank','power','size'])
+        && pile.play.kind in ['single','pair','triple','threeTwo','straight','pairs','triples','bomb','flush','jokers']
+        && isNonNegInt(pile.play.rank, 17) && isNonNegInt(pile.play.power, 9) && pile.play.size == pile.cards.size());
+    }
+
+    function isEggExchange(entry) {
+      return entry.keys().hasOnly(['from','to']) && isNonNegInt(entry.from, 3) && isNonNegInt(entry.to, 3);
+    }
+
+    function isValidEggState(state) {
+      return state.keys().hasOnly(['phase','round','levels','level','turnIndex','counts','order','passed',
+          'pile','exchanges','exchangeIndex','lead','notice','wonSide'])
+        && state.phase in ['give','return','playing','roundEnd','summary']
+        && isNonNegInt(state.round, 1000000) && state.round > 0
+        && state.levels.size() == 2 && state.levels.hasOnly([2,3,4,5,6,7,8,9,10,11,12,13,14])
+        && state.level in [2,3,4,5,6,7,8,9,10,11,12,13,14]
+        && isNonNegInt(state.turnIndex, 3) && isNonNegInt(state.lead, 3)
+        && state.counts.size() == 4 && isNonNegInt(state.counts[0], 28) && isNonNegInt(state.counts[1], 28)
+        && isNonNegInt(state.counts[2], 28) && isNonNegInt(state.counts[3], 28)
+        && state.order.size() <= 4 && state.order.hasOnly([0,1,2,3])
+        && state.passed.size() <= 3 && state.passed.hasOnly([0,1,2,3])
+        && (state.phase in ['roundEnd','summary'] ? state.wonSide in [0,1] : state.wonSide == -1)
+        && state.notice in [null,'exempt'] && isNonNegInt(state.exchangeIndex, 2)
+        && state.exchanges is list && state.exchanges.size() <= 2
+        && (state.exchanges.size() == 0 || isEggExchange(state.exchanges[0]))
+        && (state.exchanges.size() < 2 || isEggExchange(state.exchanges[1])) && hasValidEggPile(state.pile);
+    }
+
+    function isEggSeat(data, uid) {
+      return data.seats[0].id == uid || data.seats[1].id == uid || data.seats[2].id == uid || data.seats[3].id == uid;
+    }
+
+    function isEggTurnRequest(matchId, playerId) {
+      let game = get(/databases/$(database)/documents/matches/$(matchId)).data;
+      let data = incoming();
+      let action = data.action;
+      let phase = game.gameState.phase;
+      let seat = game.seats[game.gameState.turnIndex];
+      return game.game == 'eggboom' && game.status == 'playing'
+        && (game.cancelProposal == null || game.cancelProposal.status != 'pending')
+        && request.auth.uid == playerId && seat.id == playerId && seat.isBot == false
+        && data.keys().hasOnly(['revision','action','createdAt']) && data.createdAt == request.time
+        && data.revision == game.revision && action.keys().hasOnly(['type','cards'])
+        && (phase == 'playing' ? (action.type == 'pass' && action.keys().size() == 1)
+          || (action.type == 'play' && action.cards is list && action.cards.size() >= 1 && action.cards.size() <= 10)
+          : phase in ['give','return'] && phase == action.type && action.cards is list && action.cards.size() == 1);
+    }
+
     function isValidRoomLinkDocs(matchId, data, roomBefore, roomAfter) {
       let ids = data.get('participantIds', []);
       return roomBefore.hostId == request.auth.uid
@@ -475,6 +535,7 @@ service cloud.firestore {
         && roomAfter.activeMatchId == matchId
         && (data.game != 'yut' || (roomBefore.game == 'yut' && data.seats == roomBefore.seats
           && data.gameState.team == roomBefore.get('yutTeam', false)))
+        && (data.game != 'eggboom' || (roomBefore.game == 'eggboom' && data.seats == roomBefore.seats))
         && (data.seats == roomBefore.seats || isValidMatchSeats(data.seats))
         && (
           !data.keys().hasAny(['participantIds'])
@@ -527,9 +588,11 @@ service cloud.firestore {
         && (linked ? (isValidId(data.roomId) && isValidRoomLinkOnCreate(matchId, data))
           : isValidMatchSeats(data.seats))
         && (data.game != 'yut' || linked || (data.seats[0].id == request.auth.uid && hasNoOtherHumanSeat(data.seats)))
+        && (data.game != 'eggboom' || linked || (data.seats[0].id == request.auth.uid && hasNoOtherHumanSeat(data.seats)))
         && get(user).data.get('activeMatchId', null) == null
         && getAfter(user).data.activeMatchId == matchId
-        && (data.game == 'yut' ? isInitialYut(data) : isValidGameState(data.game, data.gameState));
+        && (data.game == 'eggboom' ? isInitialEgg(data)
+          : data.game == 'yut' ? isInitialYut(data) : isValidGameState(data.game, data.gameState));
     }
 
     function isValidTerminalPair(status, reason) {
@@ -660,8 +723,13 @@ service cloud.firestore {
               (before.game == 'yut' && changed.hasOnly(['gameState', 'revision', 'updatedAt'])
                 && isValidYutUpdate(before, after))
               ||
+              (before.game == 'eggboom' && before.ownerId == request.auth.uid && before.gameState.phase != 'summary'
+                && (before.cancelProposal == null || before.cancelProposal.status != 'pending')
+                && changed.hasOnly(['gameState', 'revision', 'updatedAt']) && changed.hasAll(['gameState', 'revision'])
+                && after.revision == before.revision + 1 && isValidEggState(after.gameState))
+              ||
               (
-                before.game != 'yut' && changed.hasOnly(['gameState', 'revision', 'updatedAt'])
+                !(before.game in ['yut','eggboom']) && changed.hasOnly(['gameState', 'revision', 'updatedAt'])
                 && isNonNegInt(after.revision, 1000000) && after.revision >= before.revision
                 && (before.game == 'yacht' || before.gameState.phase != 'summary' || before.ownerId == request.auth.uid)
                 && isValidGameState(before.game, after.gameState)
@@ -680,7 +748,7 @@ service cloud.firestore {
                 && isNonNegInt(after.revision, 1000000) && after.revision >= before.revision
                 && isNonNegInt(after.cancelAttempts, 1000000) && after.cancelAttempts == before.cancelAttempts
                 && (!changed.hasAny(['gameState']) || isValidGameState(before.game, after.gameState))
-                && (before.game != 'yut' || (after.status != 'finished' || before.gameState.phase == 'summary'))
+                && (!(before.game in ['yut','eggboom']) || (after.status != 'finished' || before.gameState.phase == 'summary'))
                 && (!changed.hasAny(['cancelProposal']) || isValidCancelProposal(after.cancelProposal, before))
                 && (!changed.hasAny(['forfeitedBy']) || (after.status == 'forfeited' && after.forfeitedBy == request.auth.uid))
                 && (after.status != 'forfeited' || before.ownerId == request.auth.uid || (after.keys().hasAny(['forfeitedBy']) && after.forfeitedBy == request.auth.uid))
@@ -709,6 +777,7 @@ service cloud.firestore {
         && isValidGame(data.game)
         && data.maxPlayers is int && data.maxPlayers >= 1 && data.maxPlayers <= 6
         && (data.game != 'yut' || (data.maxPlayers >= 2 && data.maxPlayers <= 4))
+        && (data.game != 'eggboom' || data.maxPlayers == 4)
         && (!data.keys().hasAny(['yutTeam']) || (data.game == 'yut' && data.yutTeam == true && data.maxPlayers == 4))
         && data.status == 'waiting'
         && isValidId(data.hostId) && data.hostId == request.auth.uid
@@ -1047,6 +1116,9 @@ service cloud.firestore {
           && state.winnerIndex >= 0 && state.winnerIndex < result.seats.size()
           && result.seats[state.winnerIndex].id == userId)
         || (result.game == 'yut' && yutWinner(state, result.seats, userId))
+        || (result.game == 'eggboom' && (state.wonSide == 0
+          ? result.seats[0].id == userId || result.seats[2].id == userId
+          : state.wonSide == 1 && (result.seats[1].id == userId || result.seats[3].id == userId)))
       );
     }
 
@@ -1129,6 +1201,32 @@ service cloud.firestore {
       allow create: if isVerifiedUser() && isValidId(matchId) && isValidNewMatch(matchId);
       allow update: if isVerifiedUser() && isValidId(matchId) && isValidMatchUpdate(matchId);
       allow delete: if false;
+
+      match /eggHands/{playerId} {
+        function eggMatch() { return get(/databases/$(database)/documents/matches/$(matchId)).data; }
+        function canWriteHand() {
+          let before = eggMatch();
+          let after = getAfter(/databases/$(database)/documents/matches/$(matchId)).data;
+          let hand = incoming();
+          return before.game == 'eggboom' && before.ownerId == request.auth.uid && before.status == 'playing'
+            && isEggSeat(before, playerId) && after.revision == before.revision + 1
+            && hand.keys().hasOnly(['round','cards','offer','revision']) && hand.cards is list && hand.cards.size() <= 28
+            && hand.revision == after.revision && hand.round == after.gameState.round
+            && (hand.offer == null || isNonNegInt(hand.offer, 107));
+        }
+        allow get: if isVerifiedUser() && eggMatch().game == 'eggboom'
+          && (eggMatch().ownerId == request.auth.uid || (request.auth.uid == playerId && isEggSeat(eggMatch(), playerId)));
+        allow create, update: if isVerifiedUser() && canWriteHand();
+      }
+
+      match /eggRequests/{playerId} {
+        function eggMatch() { return get(/databases/$(database)/documents/matches/$(matchId)).data; }
+        allow get: if isVerifiedUser() && eggMatch().game == 'eggboom'
+          && (eggMatch().ownerId == request.auth.uid || (request.auth.uid == playerId && isEggSeat(eggMatch(), playerId)));
+        allow create: if isVerifiedUser() && isEggTurnRequest(matchId, playerId);
+        allow update: if isVerifiedUser() && resource.data.revision < incoming().revision && isEggTurnRequest(matchId, playerId);
+        allow delete: if isVerifiedUser() && eggMatch().game == 'eggboom' && eggMatch().ownerId == request.auth.uid;
+      }
     }
 
     match /rooms/{roomId} {

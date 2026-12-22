@@ -1,28 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { PixelCanvas, pixelLine, rect, type Paint, type Point } from '../PixelCanvas';
 
-type Paint = (ctx: CanvasRenderingContext2D) => void;
-type Point = readonly [number, number];
-
-function PixelCanvas({ width, height, paint, className }: { width: number; height: number; paint: Paint; className?: string }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const ctx = ref.current?.getContext('2d');
-    if (ctx) paint(ctx);
-  }, [paint]);
-  return <canvas ref={ref} width={width} height={height} className={className} aria-hidden="true" />;
-}
-
-function rect(ctx: CanvasRenderingContext2D, color: string, x: number, y: number, w: number, h = 1) {
-  ctx.fillStyle = color;
-  ctx.fillRect(x, y, w, h);
-}
-
-function pixelLine(ctx: CanvasRenderingContext2D, color: string, from: Point, to: Point) {
-  const dx = to[0] - from[0], dy = to[1] - from[1];
-  const steps = Math.max(Math.abs(dx), Math.abs(dy));
-  for (let i = 0; i <= steps; i++) rect(ctx, color,
-    Math.round(from[0] + dx * i / steps), Math.round(from[1] + dy * i / steps), 1);
-}
+export const YUT_MAJOR_NODES = new Set([0, 5, 10, 15, 22]);
+export const YUT_NODES = [
+  [90,90],[90,74],[90,58],[90,42],[90,26],[90,10],[74,10],[58,10],[42,10],[26,10],
+  [10,10],[10,26],[10,42],[10,58],[10,74],[10,90],[26,90],[42,90],[58,90],[74,90],
+  [77,23],[64,36],[50,50],[36,64],[23,77],[23,23],[36,36],[64,64],[77,77],
+];
 
 const WOOD = {
   cut: { outline: '#896345', edge: '#bd9466', bevel: '#d8ae77', face: '#e7c796', light: '#f3dab2', grain: '#dcb987' },
@@ -96,6 +79,53 @@ const paintMarked: Paint = (ctx) => paintStick(ctx, true, true);
 
 export function PixelYutBoard() {
   return <PixelCanvas width={256} height={256} paint={paintBoard} className="yut-board-surface" />;
+}
+
+function paintBanner(ctx: CanvasRenderingContext2D) {
+  rect(ctx, '#a9cbb7', 0, 0, 160, 80);
+  rect(ctx, '#8eb4a0', 0, 59, 160, 21);
+  rect(ctx, '#c1d9c1', 0, 58, 160, 2);
+  rect(ctx, '#d2e4cd', 12, 9, 136, 2);
+  const layer = document.createElement('canvas');
+  layer.width = layer.height = 256;
+  const texture = layer.getContext('2d');
+  if (!texture) return;
+  ctx.imageSmoothingEnabled = false;
+  paintBoard(texture);
+  ctx.drawImage(layer, 15, 7, 66, 66);
+
+  YUT_NODES.forEach(([x,y], index) => {
+    const px = 15 + Math.round(x * .66), py = 7 + Math.round(y * .66);
+    const major = YUT_MAJOR_NODES.has(index);
+    const radius = major ? 2 : 1;
+    rect(ctx, '#986940', px - radius, py - radius, radius * 2 + 1, radius * 2 + 1);
+    rect(ctx, '#f7dfb5', px - radius + 1, py - radius + 1, radius * 2 - 1, radius * 2 - 1);
+  });
+  rect(ctx, '#813c37', 41, 35, 8, 8);
+  rect(ctx, '#dc665b', 40, 37, 10, 4);
+  rect(ctx, '#ffd0a4', 42, 36, 5, 2);
+  rect(ctx, '#284c66', 69, 49, 8, 8);
+  rect(ctx, '#5388a5', 70, 50, 6, 5);
+  rect(ctx, '#acdce6', 71, 50, 4, 2);
+
+  [[97, 43, -.27], [113, 37, .12], [130, 38, -.18], [145, 42, .24]].forEach(([x, y, angle], i) => {
+    paintStick(texture, i !== 2, i === 0);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.drawImage(layer, 0, 0, 20, 64, -6, -23, 12, 46);
+    ctx.restore();
+  });
+  rect(ctx, '#eff4d1', 107, 15, 3, 1);
+  rect(ctx, '#eff4d1', 108, 14, 1, 3);
+  rect(ctx, '#eff4d1', 136, 68, 5, 1);
+  rect(ctx, '#eff4d1', 138, 66, 1, 5);
+}
+
+export function PixelYutBanner({ className }: { className?: string }) {
+  return <div className={`overflow-hidden bg-[#a9cbb7] ${className ?? ''}`}>
+    <PixelCanvas width={160} height={80} paint={paintBanner} className="block h-full w-full object-contain [image-rendering:pixelated]" />
+  </div>;
 }
 
 export function PixelYutStick({ marked, flat }: { marked: boolean; flat: boolean }) {

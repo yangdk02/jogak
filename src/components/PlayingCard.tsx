@@ -71,6 +71,8 @@ interface PlayingCardProps {
   onClick?: () => void;
   disabled?: boolean;
   koreanJokers?: boolean;
+  wild?: boolean;
+  handStrip?: boolean;
 }
 
 export function PlayingCard({
@@ -83,6 +85,8 @@ export function PlayingCard({
   onClick,
   disabled = false,
   koreanJokers = false,
+  wild = false,
+  handStrip = false,
 }: PlayingCardProps) {
   const isRed = card.suit === 'H' || card.suit === 'D' || card.value === 15;
   const isJoker = card.suit === 'J';
@@ -122,11 +126,13 @@ export function PlayingCard({
 
   const content = (
     <div
-      className={`relative select-none border-2 flex flex-col justify-between transition-transform duration-150 ${sizeClass} ${elevationClass}`}
+      className={`relative select-none border-2 flex flex-col justify-between transition-transform duration-150 ${sizeClass} ${elevationClass} ${wild && !selected ? '!border-[#b77a11]' : ''} ${handStrip ? 'pointer-events-none' : ''}`}
     >
       <div className={`flex flex-col items-start leading-none font-bold tabular-nums ${isRed ? 'text-[#C92A2A]' : 'text-[#182B40]'}`}>
         <span>{isJoker ? (card.value === 15 ? 'JK+' : 'JK') : card.label}</span>
-        {size !== 'sm' && <SuitPip suit={card.suit} className="w-3 h-3 mt-0.5" />}
+        {wild && !handStrip && <span className="absolute right-0.5 top-0.5 text-[#a26a09]" aria-hidden="true">★</span>}
+        {(size !== 'sm' || handStrip) && <SuitPip suit={card.suit} className="w-3 h-3 mt-0.5" />}
+        {wild && handStrip && <span className="text-[#a26a09]" aria-hidden="true">★</span>}
       </div>
 
       <div className="flex items-center justify-center">
@@ -166,8 +172,8 @@ export function PlayingCard({
         onClick={onClick}
         disabled={disabled}
         aria-pressed={selected}
-        aria-label={`${suitName} ${isJoker ? '' : card.label}${selected ? ' 선택됨' : ''}${playable ? ' 낼 수 있음' : ''}`}
-        className={`p-0 bg-transparent border-0 text-left ${overlapClass} ${interactiveClass}`}
+        aria-label={`${suitName} ${isJoker ? '' : card.label}${wild ? ' 주패' : ''}${selected ? ' 선택됨' : ''}${playable ? ' 낼 수 있음' : ''}`}
+        className={`p-0 bg-transparent border-0 text-left ${handStrip ? 'egg-hand-card' : overlapClass} ${interactiveClass}`}
       >
         {content}
       </button>

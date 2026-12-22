@@ -235,6 +235,9 @@ export function LobbyView({
                 {focusedGame === 'yut' && (
                   <span>승리 <strong className="text-[#163656]">{profile.stats.yut?.wins ?? 0}회</strong> ({pct(profile.stats.yut?.wins ?? 0, profile.stats.yut?.games ?? 0)})</span>
                 )}
+                {focusedGame === 'eggboom' && (
+                  <span>승리 <strong>{profile.stats.eggboom?.wins ?? 0}회</strong> ({pct(profile.stats.eggboom?.wins ?? 0, profile.stats.eggboom?.games ?? 0)})</span>
+                )}
                 {focusedGame === 'onecard' && (
                   <>
                     <span>

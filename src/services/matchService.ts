@@ -125,6 +125,10 @@ export function sanitizeStats(raw?: Partial<PlayerStats> | null): PlayerStats {
       games: clampInt(raw.yut.games, 0, 1000000),
       wins: clampInt(raw.yut.wins, 0, 1000000),
     } } : {}),
+    ...(raw?.eggboom ? { eggboom: {
+      games: clampInt(raw.eggboom.games, 0, 1000000),
+      wins: clampInt(raw.eggboom.wins, 0, raw.eggboom.games),
+    } } : {}),
   };
 }
 
@@ -366,6 +370,7 @@ export async function startMatchTransaction(params: {
       const participantIds = Array.from(
         new Set(finalSeats.filter((s) => !s.isBot).map((s) => s.id))
       );
+      if (finalGame === 'eggboom' && finalSeats.length !== 4) return { error: 'not_enough_players' };
       if (!participantIds.includes(uid)) {
         participantIds.unshift(uid);
       }

@@ -394,6 +394,10 @@ function StatsSummaryGrid({ stats }: { stats: PlayerStats }) {
         <p>원카드 선언: <strong>{stats.onecard?.oneCardCalls ?? 0}회</strong></p>
         <p>파산: <strong>{stats.onecard?.bankrupted ?? 0}회</strong></p>
       </div>
+      <div className="px-panel p-3 space-y-1">
+        <p className="font-bold text-[#173758] border-b border-[#D1E5F8] pb-1">에그 붐</p>
+        <p>승리 <strong>{stats.eggboom?.wins ?? 0}회</strong> / {stats.eggboom?.games ?? 0}경기</p>
+      </div>
     </div>
   );
 }
@@ -894,7 +898,7 @@ function getForfeitPenaltyText(match: MatchDoc): string {
   if (match.game === 'doudizhu') {
     return '즉시 패배로 기록되며 현재 배수에 따라 실력 점수가 줄어듭니다.';
   }
-  if (match.game === 'onecard') {
+  if (match.game === 'onecard' || match.game === 'eggboom') {
     return '즉시 패배로 기록됩니다.';
   }
   if (match.seats.length === 1) {

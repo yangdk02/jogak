@@ -22,7 +22,7 @@ function totalWins(e: LeaderboardEntry): number {
     e.stats.doudizhu.landlordWins +
     e.stats.doudizhu.farmerWins +
     e.stats.yacht.wins +
-    (e.stats.onecard?.wins ?? 0) + (e.stats.yut?.wins ?? 0)
+    (e.stats.onecard?.wins ?? 0) + (e.stats.yut?.wins ?? 0) + (e.stats.eggboom?.wins ?? 0)
   );
 }
 
@@ -31,7 +31,7 @@ function totalGames(e: LeaderboardEntry): number {
     e.stats.daifugo.games +
     e.stats.doudizhu.games +
     e.stats.yacht.games +
-    (e.stats.onecard?.games ?? 0) + (e.stats.yut?.games ?? 0)
+    (e.stats.onecard?.games ?? 0) + (e.stats.yut?.games ?? 0) + (e.stats.eggboom?.games ?? 0)
   );
 }
 
@@ -58,7 +58,7 @@ export function LeaderboardView({ entries, onInspectUser }: LeaderboardViewProps
         return b.stats.daifugo.bestStreak - a.stats.daifugo.bestStreak;
       }
       if (tab === 'doudizhu') return b.stats.doudizhu.rating - a.stats.doudizhu.rating;
-      if (tab === 'yut') return (b.stats.yut?.wins ?? 0) - (a.stats.yut?.wins ?? 0);
+      if (tab === 'yut' || tab === 'eggboom') return (b.stats[tab]?.wins ?? 0) - (a.stats[tab]?.wins ?? 0);
       if (tab === 'onecard') {
         const bw = b.stats.onecard?.wins ?? 0;
         const aw = a.stats.onecard?.wins ?? 0;
@@ -78,7 +78,7 @@ export function LeaderboardView({ entries, onInspectUser }: LeaderboardViewProps
     if (tab === 'overall') return `${overallScore(e).toLocaleString()}점`;
     if (tab === 'daifugo') return `대부호 ${e.stats.daifugo.wins}회 · ${e.stats.daifugo.bestStreak}연승`;
     if (tab === 'doudizhu') return `실력 점수 ${e.stats.doudizhu.rating}`;
-    if (tab === 'yut') return `승리 ${e.stats.yut?.wins ?? 0}회`;
+    if (tab === 'yut' || tab === 'eggboom') return `승리 ${e.stats[tab]?.wins ?? 0}회`;
     if (tab === 'onecard') return `승리 ${e.stats.onecard?.wins ?? 0}회 · 원카드 ${e.stats.onecard?.oneCardCalls ?? 0}회`;
     return `최고 ${e.stats.yacht.bestScore}점 · 요트 ${e.stats.yacht.yachtCount}회`;
   };
@@ -192,7 +192,7 @@ export function LeaderboardView({ entries, onInspectUser }: LeaderboardViewProps
                   <th className="py-2.5 pl-2 pr-3 text-right whitespace-nowrap">승률</th>
                 </>
               )}
-              {tab === 'yut' && (
+              {(tab === 'yut' || tab === 'eggboom') && (
                 <>
                   <th className="py-2.5 px-2 text-right whitespace-nowrap">판수</th>
                   <th className="py-2.5 px-2 text-right whitespace-nowrap">승리</th>
@@ -272,11 +272,11 @@ export function LeaderboardView({ entries, onInspectUser }: LeaderboardViewProps
                     </td>
                   </>
                 )}
-                {tab === 'yut' && (
+                {(tab === 'yut' || tab === 'eggboom') && (
                   <>
-                    <td className="py-2.5 px-2 text-right">{entry.stats.yut?.games ?? 0}회</td>
-                    <td className="py-2.5 px-2 text-right">{entry.stats.yut?.wins ?? 0}회</td>
-                    <td className="py-2.5 pl-2 pr-3 text-right">{pct(entry.stats.yut?.wins ?? 0, entry.stats.yut?.games ?? 0)}</td>
+                    <td className="py-2.5 px-2 text-right">{entry.stats[tab]?.games ?? 0}회</td>
+                    <td className="py-2.5 px-2 text-right">{entry.stats[tab]?.wins ?? 0}회</td>
+                    <td className="py-2.5 pl-2 pr-3 text-right">{pct(entry.stats[tab]?.wins ?? 0, entry.stats[tab]?.games ?? 0)}</td>
                   </>
                 )}
                 {tab === 'onecard' && (

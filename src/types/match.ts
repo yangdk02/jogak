@@ -1,5 +1,6 @@
 import { Timestamp } from 'firebase/firestore';
 import { createYutState, yutFinishedCount, yutSide, type YutState } from '../engines/yut';
+import { eggRankName, eggSide, initialEggState, type EggState } from '../engines/eggBoom';
 import { DaifugoPile, dealDaifugo, getDaifugoClasses } from '../engines/daifugo';
 import { dealDoudizhu, DoudizhuPile } from '../engines/doudizhu';
 import {
@@ -251,7 +252,8 @@ export type SerializedGameState =
   | SerializedDoudizhuState
   | SerializedYachtState
   | SerializedOneCardState
-  | YutState;
+  | YutState
+  | EggState;
 
 export interface MatchDoc {
   botSpeed?: BotSpeed;
@@ -678,6 +680,7 @@ export function createInitialGameState(
     return serializeOneCard(createInitialOneCardState(seatCount, options?.gameId ?? 1));
   }
   if (game === 'yut') return createYutState(seatCount, options?.yutTeam);
+  if (game === 'eggboom') return initialEggState();
 
   return sanitizeYachtState({
     gameId: options?.gameId ?? 1,
@@ -694,6 +697,10 @@ export function createInitialGameState(
 }
 
 export function describeMatchProgress(match: MatchDoc): string {
+  if (match.game === 'eggboom') {
+    const state = match.gameState as EggState;
+    return `${state.round}판 · ${eggRankName(state.level)}급 · 2:2 팀전`;
+  }
   if (match.game === 'yut') {
     const state = match.gameState as YutState;
     return `${state.team ? '2:2 팀전' : '개인전'} · 완주 ${yutFinishedCount(state, yutSide(state.turnIndex, state.team))} / 4`;
@@ -747,6 +754,22 @@ export function computeParticipantOutcome(
     };
   }
 
+  if (match.game === 'eggboom') {
+    const state = match.gameState as EggState;
+    const forfeited = match.status === 'forfeited';
+    const quitter = match.seats.findIndex((seat) => seat.id === (match.forfeitedBy ?? match.ownerId));
+    const side = eggSide(myIdx);
+    const won = myIdx >= 0 && (forfeited ? eggSide(quitter) !== side : state.wonSide === side);
+    const stats = prevStats.eggboom ?? { games: 0, wins: 0 };
+    return {
+      nextStats: { ...prevStats, eggboom: { games: stats.games + 1, wins: stats.wins + Number(won) } },
+      result: forfeited && quitter === myIdx ? 'forfeit' : won ? 'win' : 'lose',
+      summary: won ? (forfeited ? '기권승' : '팀 승리') : '팀 패배',
+      detail: `${state.round}판 · ${eggRankName(state.levels[side] ?? 2)}급`,
+      toastMsg: won ? '에그 붐 승리!' : '에그 붐이 끝났습니다.',
+      sound: won ? 'win' : 'lose', earnsAvatarWin: won && !forfeited,
+    };
+  }
   if (match.game === 'yut') {
     const state = match.gameState as YutState;
     const side = yutSide(myIdx, state.team);

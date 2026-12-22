@@ -9,6 +9,10 @@ import { DaifugoGame } from './components/games/DaifugoGame';
 import { DoudizhuGame } from './components/games/DoudizhuGame';
 import { OneCardGame } from './components/games/OneCardGame';
 import { YutGame } from './components/games/YutGame';
+import { EggBoomGame } from './components/games/EggBoomGame';
+import type { EggAction, EggState } from './engines/eggBoom';
+import { useEggHost } from './hooks/useEggHost';
+import { applyEggAction, queueEggAction } from './services/eggBoomService';
 import type { YutAction, YutState } from './engines/yut';
 import { submitYutAction } from './services/yutService';
 import { prepareChatText } from './utils/chatFilter';
@@ -207,6 +211,7 @@ export default function App() {
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
   const [activeMatch, setActiveMatch] = useState<MatchDoc | null>(null);
   const [viewedMatchId, setViewedMatchId] = useState<string | null>(null);
+  const [peekedMatchId, setPeekedMatchId] = useState<string | null>(null);
   const viewingActiveMatch = viewedMatchId !== null && viewedMatchId === activeMatchId;
   const [completedView, setCompletedView] = useState<{ match: MatchDoc; seats: RoomSeat[] } | null>(null);
   const [remoteSyncState, setRemoteSyncState] = useState<SerializedGameState | null>(null);
@@ -797,6 +802,10 @@ export default function App() {
       isMatchParticipant(activeMatch, uid) &&
       (!isMatchOwner || activeMatch.controllerId === tabIdRef.current)
   );
+  const showEggError = useCallback((error: unknown) => {
+    showMatchActionError(error, '에그 붐 경기 상태를 저장하지 못했습니다.');
+  }, [showMatchActionError]);
+  useEggHost(isOwnerControlling ? activeMatch : null, tabIdRef.current, showEggError);
 
   const handleTakeControl = useCallback(async () => {
     if (!activeMatch || !uid || activeMatch.ownerId !== uid || activeMatch.status !== 'playing') return;
@@ -1010,8 +1019,8 @@ export default function App() {
         spectators: activeRoom && completedView.match.roomId && activeRoom.id === completedView.match.roomId ? activeRoom.spectators : [],
       };
     }
-    return activeRoom;
-  }, [isInPersistedMatch, activeMatch, persistedSeats, completedView, activeRoom]);
+    return peekedMatchId && activeMatch?.matchId === peekedMatchId && activeRoom?.id === activeMatch.roomId ? null : activeRoom;
+  }, [isInPersistedMatch, activeMatch, persistedSeats, completedView, activeRoom, peekedMatchId]);
   const activeBotSpeed: BotSpeed = activeMatch?.botSpeed ?? displayedRoom?.botSpeed ?? 'normal';
 
   const isSpectator = useMemo(() => {
@@ -1039,12 +1048,12 @@ export default function App() {
   }, [browserTitle]);
 
   const sharedChatRoomId = useMemo(() => {
-    if (!activeRoom) return null;
+    if (!activeRoom || !displayedRoom) return null;
     if (isInPersistedMatch) return activeMatch?.roomId === activeRoom.id ? activeRoom.id : null;
     if (completedView) return completedView.match.roomId === activeRoom.id ? activeRoom.id : null;
     if (activeRoomId) return activeRoom.id;
     return null;
-  }, [activeRoom, isInPersistedMatch, activeMatch?.roomId, completedView, activeRoomId]);
+  }, [activeRoom, displayedRoom, isInPersistedMatch, activeMatch?.roomId, completedView, activeRoomId]);
   sharedChatRoomIdRef.current = sharedChatRoomId;
 
   const invitationRoom = activeRoom && sharedChatRoomId === activeRoom.id && !completedView
@@ -1939,7 +1948,7 @@ export default function App() {
 
   // Stat Recording Callbacks
   const handleCardFinish = useCallback(
-    (finalState: SerializedDaifugoState | SerializedDoudizhuState | SerializedOneCardState | YutState) => {
+    (finalState: SerializedDaifugoState | SerializedDoudizhuState | SerializedOneCardState | YutState | EggState) => {
       const current = activeMatchRef.current;
       if (!uid || !current) return;
       const finished: MatchDoc = {
@@ -1978,6 +1987,19 @@ export default function App() {
       return false;
     }
   }, [uid, showMatchActionError]);
+
+  const handleEggAction = useCallback(async (action: EggAction, revision: number) => {
+    const match = activeMatchRef.current;
+    if (!uid || !match || match.game !== 'eggboom' || match.status !== 'playing' || match.revision !== revision) return false;
+    return match.ownerId === uid ? applyEggAction(match.matchId, uid, tabIdRef.current, revision, action)
+      : queueEggAction(match.matchId, uid, revision, action);
+  }, [uid]);
+
+  useEffect(() => {
+    if (isOwnerControlling && activeMatch?.game === 'eggboom' && activeMatch.status === 'playing' && activeMatch.gameState.phase === 'summary') {
+      handleCardFinish(activeMatch.gameState as EggState);
+    }
+  }, [activeMatch, handleCardFinish, isOwnerControlling]);
 
   useEffect(() => {
     if (!canManageMatch || activeMatch?.game !== 'yut' || activeMatch.status !== 'playing' || activeMatch.gameState.phase !== 'summary') return;
@@ -2031,6 +2053,7 @@ export default function App() {
     try {
       if (!(await flushPendingSave())) return;
       setLeaveModalOpen(false);
+      setPeekedMatchId(activeMatchRef.current?.matchId ?? null);
       setViewedMatchId(null);
       setMobileChatOpen(false);
       setActiveTab('lobby');
@@ -2041,6 +2064,7 @@ export default function App() {
 
   const handleResumeActiveMatch = useCallback(() => {
     sound.play('join');
+    setPeekedMatchId(null);
     setActiveRoomId(activeMatchRef.current?.roomId ?? null);
     setCompletedView(null);
     setViewedMatchId(activeMatchId);
@@ -2309,6 +2333,9 @@ export default function App() {
         },
       });
       detail = `배수 ×${mult} · 실력 점수 ${delta}`;
+    } else if (current.game === 'eggboom') {
+      deriveStats = (prev) => ({ ...prev, eggboom: { games: (prev.eggboom?.games ?? 0) + 1, wins: prev.eggboom?.wins ?? 0 } });
+      detail = '2:2 팀전 기권';
     } else if (current.game === 'yut') {
       deriveStats = (prev) => ({ ...prev, yut: { games: (prev.yut?.games ?? 0) + 1, wins: prev.yut?.wins ?? 0 } });
       detail = `${current.seats.length}인 경기 기권`;
@@ -3065,6 +3092,12 @@ export default function App() {
                             }))
                           }
                         />
+                      ) : renderedPersistedMatch.game === 'eggboom' ? (
+                        <EggBoomGame key={renderedPersistedMatch.matchId} matchId={renderedPersistedMatch.matchId}
+                          state={renderedPersistedMatch.gameState as EggState} revision={renderedPersistedMatch.revision}
+                          seats={renderedPersistedSeats} host={renderedPersistedMatch.ownerId === uid} theme={settings.theme}
+                          paused={gamePaused || !canManageMatch} onAction={canManageMatch ? handleEggAction : undefined}
+                          onBackToWaiting={handleBackToWaiting} />
                       ) : renderedPersistedMatch.game === 'yut' ? (
                         <YutGame key={renderedPersistedMatch.matchId}
                           state={renderedPersistedMatch.gameState as YutState} revision={renderedPersistedMatch.revision}
@@ -3176,6 +3209,10 @@ export default function App() {
                             onBackToWaiting={handleBackToWaiting}
                             onToggleHighlight={() => undefined}
                           />
+                        ) : spectatedMatch.game === 'eggboom' ? (
+                          <EggBoomGame key={spectatedMatch.matchId} matchId={spectatedMatch.matchId}
+                            state={spectatedMatch.gameState as EggState} revision={spectatedMatch.revision}
+                            seats={hydrateSeats(spectatedMatch.seats, '')} theme={settings.theme} onBackToWaiting={handleBackToWaiting} />
                         ) : spectatedMatch.game === 'yut' ? (
                           <YutGame key={spectatedMatch.matchId} state={spectatedMatch.gameState as YutState}
                             revision={spectatedMatch.revision} seats={hydrateSeats(spectatedMatch.seats, uid ?? '')}

@@ -1011,3 +1011,19 @@
 @media (prefers-reduced-motion: reduce) {
   .yut-casting-area-active .yut-stick { animation: none; }
 }
+.egg-table {
+  display: grid;
+  grid-template: "top top top" auto "left center right" minmax(7rem, 1fr) "bottom bottom bottom" auto / minmax(3.75rem, 1fr) minmax(0, 3fr) minmax(3.75rem, 1fr);
+  align-items: center;
+  gap: .375rem;
+}
+.egg-seat[data-position="top"] { grid-area: top; justify-self: center; }
+.egg-seat[data-position="right"] { grid-area: right; }
+.egg-seat[data-position="bottom"] { grid-area: bottom; justify-self: center; }
+.egg-seat[data-position="left"] { grid-area: left; }
+.egg-center { grid-area: center; min-width: 0; }
+.egg-hand-card { flex: 0 0 1.25rem; min-width: 0; padding-top: 1.5rem; }
+.egg-hand-card:last-child { flex-basis: 2.75rem; }
+@media (min-width: 768px) {
+  .egg-hand-card:not(:last-child) { flex-basis: 2rem; }
+}
