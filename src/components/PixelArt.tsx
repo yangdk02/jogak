@@ -1,7 +1,7 @@
 import { AvatarId, GameType } from '../types/game';
 
 export function PixelLogo({ className = 'w-7 h-7' }: { className?: string }) {
-  return <img src="/favicon.svg" className={className} alt="" />;
+  return <img src="/jogak-icon.png" className={`${className} [image-rendering:pixelated]`} alt="" />;
 }
 
 export function PixelCloud({ className = 'w-24 h-12' }: { className?: string }) {

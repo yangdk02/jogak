@@ -1010,16 +1010,29 @@ export default function App() {
   }, [isInPersistedMatch, activeMatch, persistedSeats, completedView, activeRoom]);
   const activeBotSpeed: BotSpeed = activeMatch?.botSpeed ?? displayedRoom?.botSpeed ?? 'normal';
 
-  const gameOnScreen = !minimized && displayedRoom?.status === 'playing' ? displayedRoom.game : null;
-  useEffect(() => {
-    document.title = gameOnScreen ? `${GAME_META[gameOnScreen].name} · 조각` : '조각';
-  }, [gameOnScreen]);
-
   const isSpectator = useMemo(() => {
     if (isInPersistedMatch) return !persistedSeats.some((s) => s.isMe);
     if (completedView) return !completedView.seats.some((s) => s.isMe);
     return Boolean(activeRoom && activeRoom.spectators.some((s) => s.isMe));
   }, [isInPersistedMatch, persistedSeats, completedView, activeRoom]);
+
+  const isSignedInReady = authReady && Boolean(fbUser) && accountReady;
+  let screenTitle: string | null = null;
+  if (isSignedInReady && !minimized) {
+    if (displayedRoom) {
+      const gameName = GAME_META[displayedRoom.game].name;
+      if (displayedRoom.status === 'waiting') screenTitle = `${gameName} 대기실`;
+      else screenTitle = isSpectator ? `${gameName} 관전` : gameName;
+    } else if (activeTab === 'games') {
+      screenTitle = selectedGame ? `${GAME_META[selectedGame].name} 방 목록` : '게임 목록';
+    } else {
+      screenTitle = activeTab === 'ranking' ? '랭킹' : '로비';
+    }
+  }
+  const browserTitle = screenTitle ? `${screenTitle} · 조각` : '조각';
+  useEffect(() => {
+    document.title = browserTitle;
+  }, [browserTitle]);
 
   const sharedChatRoomId = useMemo(() => {
     if (!activeRoom) return null;
@@ -2479,7 +2492,6 @@ export default function App() {
     { id: 'ranking', label: '랭킹', icon: 'trophy' },
   ];
 
-  const isSignedInReady = authReady && Boolean(fbUser) && accountReady;
   const activeMatchBanner =
     activeMatch && activeMatch.matchId === activeMatchId && activeMatch.status === 'playing' && !viewingActiveMatch
       ? {

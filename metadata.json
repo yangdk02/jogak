@@ -1,6 +1,6 @@
 {
   "name": "조각",
-  "description": "대부호, 투지주, 요트를 방 만들기, 실시간 채팅, 관전, 리더보드와 함께 즐기는 멀티플레이 보드게임 라운지",
+  "description": "재밌는 보드게임을 한곳에서 즐기는 멀티 플레이 게임 라운지",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
