@@ -1,3 +1,4 @@
+import { MatBurst, MatMotif } from '../GameMatArt';
 import { AvatarScene } from '../AvatarScene';
 import { HandRankingsPanel } from '../HandRankingsPanel';
 import { OverflowText } from '../OverflowText';
@@ -16,7 +17,7 @@ import {
   YachtCategory,
   YachtScoreSheet,
 } from '../../engines/yacht';
-import { BOT_DELAY_MS, BotSpeed, RoomSeat, UserSettings, YachtResultPayload } from '../../types/game';
+import { BOT_DELAY_MS, BotSpeed, RoomSeat, YachtResultPayload } from '../../types/game';
 import { sanitizeYachtState, SerializedYachtState } from '../../types/match';
 import { useTurnAlert } from '../../hooks/useTurnAlert';
 import { sound } from '../../utils/sound';
@@ -29,7 +30,6 @@ interface YachtGameProps {
   canRunBots?: boolean;
   canRematch?: boolean;
   botSpeed: BotSpeed;
-  settings: UserSettings;
   initialState?: SerializedYachtState;
   remoteState?: SerializedYachtState;
   remoteSyncKey?: number;
@@ -112,7 +112,6 @@ export function YachtGame({
   canRunBots = true,
   canRematch = true,
   botSpeed,
-  settings,
   initialState,
   remoteState,
   remoteSyncKey = 0,
@@ -186,12 +185,6 @@ export function YachtGame({
     }
   }, [state, isSpectator, onStateChange, playerCount]);
 
-  const feltClass =
-    settings.theme === 'teal'
-      ? 'felt-teal'
-      : settings.theme === 'lavender'
-        ? 'felt-lavender'
-        : 'felt-sky';
 
   const isMyRawTurn = state.phase === 'playing' && myIndex >= 0 && state.turnIndex === myIndex;
   const isMyTurn = !paused && isMyRawTurn;
@@ -375,7 +368,6 @@ export function YachtGame({
       const isDraw = !isSolo && myScore === maxTotal && winners > 1;
       const won = isSolo || (myScore === maxTotal && !isDraw);
       const yachtHitsByMe = (state.sheets[myIndex] ?? {}).yacht === 50 ? 1 : 0;
-      sound.play(won ? 'win' : 'lose');
       onFinishMatch(
         {
           myScore,
@@ -388,7 +380,6 @@ export function YachtGame({
         toSerializedYacht(state, playerCount)
       );
     } else {
-      sound.play('win');
       onFinishMatch(null);
     }
   }, [state, myIndex, players, playerCount, onFinishMatch]);
@@ -414,7 +405,7 @@ export function YachtGame({
     return (
       <tr key={cat.id} className="hover:bg-[#F3F9FF]">
         <td className="py-1.5 pl-2.5 pr-2 border-r border-[#C4DEF6]">
-          <div className="truncate font-bold leading-tight text-[#163656]" title={cat.label}>{cat.label}</div>
+          <OverflowText className="font-bold leading-tight text-[#163656]">{cat.label}</OverflowText>
           <div className="line-clamp-2 text-[12px] leading-tight text-[#5B7C9E]" title={cat.hint}>{cat.hint}</div>
         </td>
         {players.map((seat, pIdx) => {
@@ -484,7 +475,8 @@ export function YachtGame({
   return (
     <div className="relative grid grid-cols-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] gap-3 h-full min-h-0">
       {/* Left: Dice Tray */}
-      <section className={`border-2 border-[#23476C] ${feltClass} shadow-[inset_2px_2px_0_rgba(255,255,255,0.22),inset_-2px_-2px_0_rgba(0,0,0,0.25)] p-4 flex flex-col justify-between gap-4 relative overflow-hidden`}>
+      <section data-game-mat="yacht" className={`game-mat border-2 border-[#23476C] shadow-[inset_2px_2px_0_rgba(255,255,255,0.22),inset_-2px_-2px_0_rgba(0,0,0,0.25)] p-4 flex flex-col justify-between gap-4 relative overflow-hidden`}>
+
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white pb-2 border-b border-white/20">
             <span className="font-bold tabular-nums">라운드 {state.round} / 12</span>
@@ -522,14 +514,16 @@ export function YachtGame({
               {activeSeat.nickname}
               {activeSeat.isMe ? ' (나)' : ''}
             </p>
-            <p className="text-xs text-[#D6ECFF] tabular-nums">
+            <p className="flex items-center gap-1 text-xs text-[#D6ECFF] tabular-nums">
+              <MatMotif kind="pips" />
               남은 굴림 {state.rollsLeft} / 3
             </p>
           </div>
         </div>
 
         {/* 5 3D Rolling Dice */}
-        <div className="flex min-h-24 flex-wrap items-center justify-center gap-2 sm:gap-3 pt-10 pb-4">
+        <div className="relative isolate flex min-h-24 flex-wrap items-center justify-center gap-2 sm:gap-3 pt-10 pb-4">
+          {callout && <MatBurst key={callout.id} kind="stars" />}
           {state.hasRolled && state.dice.map((val, idx) => (
             <PixelDice
               key={idx}
@@ -543,6 +537,7 @@ export function YachtGame({
             />
           ))}
         </div>
+
 
         {/* Roll Instruction & Controls */}
         <div className="flex flex-col items-center gap-2.5">

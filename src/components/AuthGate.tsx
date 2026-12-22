@@ -60,7 +60,7 @@ export function AuthGate({ loading, signingIn, error, onSignIn }: AuthGateProps)
                         <div className="border-2 border-[#3C668F] bg-[#A6D1F6] overflow-hidden">
                           <GameBanner game={game} className="w-full h-24 block object-cover" />
                         </div>
-                        <div className="flex items-baseline justify-between gap-2">
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                           <span className="font-pixel-display text-lg text-[#173758] whitespace-nowrap">{meta.name}</span>
                           <span className="text-[12px] text-[#4C6E91] tabular-nums whitespace-nowrap">{meta.playersLabel}</span>
                         </div>

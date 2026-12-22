@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BOT_DELAY_MS, type BotSpeed, type DesktopTheme, type RoomSeat } from '../../types/game';
+import { BOT_DELAY_MS, type BotSpeed, type RoomSeat } from '../../types/game';
 import { useTurnAlert } from '../../hooks/useTurnAlert';
 import {
   previewYutMove, YUT_GOAL, YUT_LABEL, YUT_READY, yutSide, yutSteps,
@@ -87,14 +87,13 @@ function YutMovingPiece({ motion, serial, onLand }: { motion: YutMoveMotion; ser
 }
 
 export function YutGame({
-  state, seats, canAct, canRunBots, botSpeed = 'normal', theme = 'sky', revision, paused, onAction, onBackToWaiting,
+  state, seats, canAct, canRunBots, botSpeed = 'normal', revision, paused, onAction, onBackToWaiting,
 }: {
   state: YutState;
   seats: RoomSeat[];
   canAct?: boolean;
   canRunBots?: boolean;
   botSpeed?: BotSpeed;
-  theme?: DesktopTheme;
   revision: number;
   paused?: boolean;
   onAction?: (action: YutAction, revision: number) => Promise<boolean>;
@@ -180,7 +179,8 @@ export function YutGame({
 
   return (
     <div className="yut-game px-scroll grid flex-1 min-h-0 gap-3 overflow-auto bg-[#edf6fc] p-3 lg:grid-cols-[minmax(0,1fr)_minmax(15rem,0.56fr)]">
-      <section aria-label="윷놀이 말판" className={`px-panel felt-${theme} relative flex min-w-0 flex-col items-center justify-center gap-3 px-3 pb-3 pt-12`}>
+      <section aria-label="윷놀이 말판" data-game-mat="yut" className="game-mat px-panel relative flex min-w-0 flex-col items-center justify-center gap-3 px-3 pb-3 pt-12">
+
         <header className="absolute left-3 top-3 flex items-baseline gap-2 text-xs text-[#deeffa]">
           <h2 className="font-pixel-display text-lg text-white">윷놀이</h2>
           <span>{state.team ? '2:2 팀전' : '개인전'}</span>
@@ -224,7 +224,7 @@ export function YutGame({
           )}
         </div>
         <div className="yut-tray w-full max-w-[32rem]" aria-label="윷 던지는 곳">
-          <div className={`yut-casting-area ${throwing ? 'yut-casting-area-active' : ''}`} aria-label="윷가락">
+          <div className={`yut-casting-area mat-yut-tray ${throwing ? 'yut-casting-area-active' : ''}`} aria-label="윷가락">
             {[0, 1, 2, 3].map((i) => (
               <div className="yut-stick-slot" key={i} aria-hidden="true">
                 <PixelYutStick marked={i === 0} flat={last !== null && (state.lastPattern & (1 << i)) !== 0} />

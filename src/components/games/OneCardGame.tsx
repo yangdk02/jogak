@@ -299,14 +299,16 @@ export function OneCardGame({
     <div className={`flex flex-col h-full min-h-0 gap-2.5 ${shake ? 'animate-board-shake' : ''}`}>
       {/* Table Arena */}
       <div
-        className={`relative flex-1 min-h-[380px] border-2 ${
+        data-game-mat="onecard"
+        className={`game-mat relative flex-1 min-h-[380px] border-2 ${
           state.attackStack > 0 ? 'border-[#DC2626]' : 'border-[#23476C]'
-        } bg-[#1E5B58] shadow-[inset_2px_2px_0_rgba(255,255,255,0.2),inset_-2px_-2px_0_rgba(0,0,0,0.28)] p-3 flex flex-col justify-between overflow-hidden`}
+        } shadow-[inset_2px_2px_0_rgba(255,255,255,0.2),inset_-2px_-2px_0_rgba(0,0,0,0.28)] p-3 flex flex-col justify-between overflow-hidden`}
       >
+
         {/* Subtle Directional Table Border Indicator */}
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-1.5 border border-dashed ${
+          className={`pointer-events-none absolute inset-1.5 -z-10 border border-solid ${
             state.attackStack > 0
               ? 'border-[#FCA5A5]/65'
               : isClockwise
@@ -435,6 +437,7 @@ export function OneCardGame({
                           {count}장{isDanger ? ' 위험!' : ''}
                         </span>
                       )}
+                      {!isBankrupt && count === 1 && !saidOne && <span className="mat-single-card" aria-hidden="true">1!</span>}
                       {saidOne && (
                         <span className="px-1.5 py-0.5 font-bold bg-[#F59E0B] text-white">원카드!</span>
                       )}
@@ -452,9 +455,9 @@ export function OneCardGame({
                           원카드 잡기!
                         </button>
                       ) : action ? (
-                        <span className="text-xs font-bold text-[#1D4ED8] truncate">
+                        <OverflowText className="min-w-0 text-xs font-bold text-[#1D4ED8]">
                           {action}
-                        </span>
+                        </OverflowText>
                       ) : null}
                     </div>
                   </div>
@@ -499,7 +502,7 @@ export function OneCardGame({
                     : '덱에서 카드 1장 뽑기'
               }
             >
-              <div className="relative w-16 h-24 sm:w-[70px] sm:h-[104px] border-2 border-[#1F4266] bg-[#5B9BD5] shadow-[4px_5px_0_rgba(12,31,49,0.5),inset_2px_2px_0_#A9D1F7,inset_-2px_-2px_0_#2F6192] flex flex-col items-center justify-center">
+              <div className="mat-card-slot relative w-16 h-24 sm:w-[70px] sm:h-[104px] border-2 border-[#1F4266] bg-[#5B9BD5] shadow-[4px_5px_0_rgba(12,31,49,0.5),inset_2px_2px_0_#A9D1F7,inset_-2px_-2px_0_#2F6192] flex flex-col items-center justify-center">
                 <div className="w-10 h-16 border-2 border-[#E0F2FE] bg-[#3B78B2] flex items-center justify-center">
                   <span className="font-pixel-display text-sm text-white tabular-nums">
                     {state.deck.length}
@@ -525,7 +528,7 @@ export function OneCardGame({
             {/* Right: Discard Pile + Large Effective Suit */}
             <div className="flex items-center gap-4">
               <div className="flex flex-col items-center gap-1.5">
-                <div key={state.topCard.id} className="card-table-drop">
+                <div key={state.topCard.id} className="card-table-drop mat-card-slot">
                   <PlayingCard card={state.topCard} size="lg" />
                 </div>
                 <span className="text-[12px] font-bold text-white/95 whitespace-nowrap">
@@ -570,6 +573,7 @@ export function OneCardGame({
               </div>
             </div>
           </div>
+
 
           {/* Floating Callout */}
           {callout && (

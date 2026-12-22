@@ -175,7 +175,7 @@ export function ChatSidebar({
                     <span className="tabular-nums">{msg.timestamp}</span>
                   </div>
                   <div
-                    className={`max-w-[92%] px-2.5 py-1.5 text-xs leading-relaxed break-words border-2 ${
+                    className={`max-w-[92%] overflow-x-auto px-2.5 py-1.5 text-xs leading-relaxed md:break-words border-2 ${
                       msg.isMe
                         ? 'bg-[#D3EBFE] border-[#4274A6] text-[#153452] shadow-[inset_1px_1px_0_#FFFFFF]'
                         : 'bg-white border-[#5D87B0] text-[#1A3B5C] shadow-[inset_1px_1px_0_#FFFFFF,inset_-1px_-1px_0_#D8EBFC]'

@@ -42,6 +42,9 @@ function paintBoard(ctx: CanvasRenderingContext2D) {
   for (const [from, to] of routes) {
     pixelLine(ctx, cut.light, [from[0] + 1, from[1] + 1], [to[0] + 1, to[1] + 1]);
     pixelLine(ctx, cut.outline, from, to);
+    if (from[0] !== to[0] && from[1] !== to[1]) {
+      pixelLine(ctx, cut.outline, [from[0] + 1, from[1]], [to[0] + 1, to[1]]);
+    }
   }
 }
 

@@ -14,6 +14,7 @@
 아래 아이디어를 조각(JOGAK)에 추가하기 위한 상세 PJD를 작성해 줘.
 
 - 반드시 문서의 `5. 신규 게임 PJD 출력 템플릿` 목차를 그대로 채워 줘.
+- 게임의 핵심 행동과 분위기를 반영한 매트를 설계해 줘. 매트 색, 실제 상태에 연결할 짧은 연출, 좁은 화면에서 가독성을 확인할 방법을 적어 줘.
 - 공개 정보만 있는 게임인지, 비공개 손패가 필요한 게임인지 판별해 동기화 패턴 A/B 중 하나를 선택하고 이유를 적어 줘.
 - 족보·용어는 누구나 아는 표준 용어(싱글, 페어, 트리플, 포카드, 풀하우스, 스트레이트 등)를 사용해 줘.
 - 구현 전 확인이 필요한 모호한 규칙이나 예외 케이스는 `미결 질문` 항목에 모아 줘.
@@ -63,17 +64,26 @@
 | 골드 강조 (버튼) | `.px-btn-gold` | `#fbbf24` (잉크 `#7a4b00`) | 승리·특수 선언·핵심 액션 |
 | 위험 강조 (버튼) | `.px-btn-danger` | `#d94848` (잉크 `#7f1d1d`) | 기권·취소·공격 경고 |
 
-### 1-4. 사용자 바탕화면 테마 3종 (`DesktopTheme`) & 게임 테이블 펠트
-사용자는 설정에서 `sky` / `teal` / `lavender` 중 하나를 고를 수 있다. 신규 게임 보드는 반드시 `.felt-${theme}` 클래스를 사용해 3가지 테마 모두에서 높은 명도 대비를 확보한다.
+### 1-4. 바탕화면 테마와 게임별 매트
+`DesktopTheme`의 `sky`, `teal`, `lavender`는 바탕화면 설정이다. 게임 화면은 공통 픽셀 창과 조작부를 사용하고, 플레이 영역에는 게임의 장르와 핵심 행동을 드러내는 전용 매트를 둔다. `src/index.css`의 `.game-mat[data-game-mat="게임 키"]`에 바탕색·음영·가장자리 색을 등록한다.
 
-| 테마 키 | 바탕화면 (28×28 그리드) | 게임 테이블 펠트 (도트 패턴) |
+| 종목 | 매트 | 상태 연출 |
 | --- | --- | --- |
-| `sky` (기본) | `#8fc5f4` (`#86bff2` → `#a5d3f8` → `#b9dffa`) | `.felt-sky`: `#346985` (`#2d5d77` → `#3b7694` → `#2f617c`) |
-| `teal` | `#3d8b90` (`#337a80` → `#4a9ba0` → `#63b2b6`) | `.felt-teal`: `#266052` (`#1f5346` → `#2b6c5c` → `#205649`) |
-| `lavender` | `#a9b4ee` (`#9ca8e8` → `#b9c3f3` → `#ced5f8`) | `.felt-lavender`: `#464f85` (`#3c4476` → `#505a94` → `#3f477a`) |
+| 대부호 | 남색 응접실 `#263b61` | 혁명 시 상태 표시의 왕관 회전 |
+| 블라인드 옥션 | 보라색 경매대 `#46395a` | 호가에 가격표 표시, 감정 공개 시 봉인 열기 |
+| 에그 붐 | 청록색 팀전 테이블 `#285969` | 좌석의 팀 표식, 폭탄 때 카드 뒤의 껍질 효과 |
+| 원카드 | 초록색 카드 매트 `#24635c` | 한 장 남은 좌석에 `1!` 표시 |
+| 윷놀이 | 솔빛 매트와 나무 말판 | 말판의 잡기·업기 연출 |
+| 지주 잡기 | 올리브색 매트 `#4c5944` | 좌석의 역할 표식 |
+| 요트 | 하늘색 주사위 매트 `#3d6d9a` | 요트 점수 기록 시 주사위 뒤에 별빛 |
+
+- 매트의 여백은 비워 두고, 표식과 효과는 팀·역할·결과처럼 플레이에 필요한 상태를 표시할 때 사용한다.
+- 매트와 트레이는 실선과 색면으로 구분한다. 좁은 화면에서 긴 문구는 공백을 기준으로 줄을 바꾼다.
+- 의미가 텍스트로도 전달되는 시각 효과에는 `aria-hidden`과 `pointer-events: none`을 적용한다. 효과는 공개 경기 상태에 연결하고, 모션 줄이기 설정에서는 애니메이션을 끈다.
+- 넓은 화면과 좁은 화면에서 상태 효과가 재생돼도 게임 배치와 조작 영역이 유지되는지 확인한다.
 
 ### 1-5. 재사용 Y2K 픽셀 UI 클래스 (`src/index.css`)
-신규 게임 UI 작성 시 커스텀 CSS를 늘리지 말고 기존 클래스를 조합해 스타일 통일성을 유지한다.
+창과 조작부는 기존 클래스를 조합한다. 게임별 매트 색과 상태 효과는 공통 창 스타일과 분리한다.
 - **창/패널**: `.px-window`, `.px-subwindow`, `.px-panel`, `.px-panel-soft`, `.px-inset`
 - **상단바/타이틀**: `.px-titlebar`, `.px-sub-titlebar`, `.px-title-outline`, `.px-heading-outline`, `.px-win-ctrl`
 - **탭/입력**: `.px-tab`, `.px-tab-active`, `.px-input`, `.px-select`, `.px-scroll`, `.px-overflow-text`
@@ -184,7 +194,7 @@
 | 5 | `src/services/matchService.ts` | `sanitizeStats`에 신규 게임 통계 기본값/정제 로직 추가 |
 | 6 | `src/services/<game>Service.ts` *(선택)* | 전용 검증 업데이트가 필요하거나 패턴 B(`Hands`/`Requests`)를 쓸 때 생성 |
 | 7 | `src/hooks/use<Game>Host.ts` *(패턴 B)* | 호스트 권위 트랜잭션 처리 훅 (원시값 deps, `inFlightKeyRef`, 재시도 상한 3회) |
-| 8 | `src/components/games/<Game>Game.tsx` | 게임 테이블 UI (`.felt-${theme}`, `.px-btn*`, `<AvatarScene mode="portrait" />`, `<OverflowText>`, `useTurnAlert`, `sound.play`, 간결한 `족보 보기` 패널) |
+| 8 | `src/components/games/<Game>Game.tsx` | 게임 테이블 UI (`.game-mat[data-game-mat]`, `.px-btn*`, `<AvatarScene mode="portrait" />`, `<OverflowText>`, `useTurnAlert`, `sound.play`, 간결한 `족보 보기` 패널) |
 | 9 | `src/components/PixelArt.tsx` | `180×104` crispEdges 하늘색 배경 `<Game>Banner` SVG 및 `GameBanner` / `GameIcon` 등록 |
 | 10 | `src/components/HandRankingsPanel.tsx` | 카드/족보가 있는 게임이면 표준 용어·예시 중심으로 족보 안내 추가 |
 | 11 | `src/components/LeaderboardView.tsx` | 리더보드 탭 및 정렬 기준 추가 |
@@ -250,7 +260,8 @@
 - **비합법 수 방지 보장 방식**:
 
 ### 5-5. UI 레이아웃 & Y2K 픽셀 디자인
-- **테이블 펠트 적용**: `.felt-${theme}` (`sky` / `teal` / `lavender`) 위 요소 배치도 (상단 상대방 / 중앙 필드 / 하단 내 손패·액션 바)
+- **게임별 매트**: 테마와 핵심 행동의 연결, 바탕색·음영과 상태 효과가 표시될 위치를 정한다.
+- **오브젝트 배치도**: 중앙의 카드·말·주사위와 점수표의 읽기 영역, 좌석과 조작부 위치를 표시한다.
 - **플레이어 카드**: 1:1 정사각형 `<AvatarScene mode="portrait" />` + 닉네임 + 핵심 상태(남은 장수/점수/역할/팀 배지)
 - **주요 버튼 매핑**:
   - `.px-btn-primary`:
@@ -277,6 +288,7 @@
 | 승리 / 패배 | `win` / `lose` |
 
 - **모션 & 강조 연출** (`prefers-reduced-motion: reduce` 준수):
+  - 연출을 시작하는 공개 게임 이벤트, 종료 시점, 좁은 화면에서 겹침을 확인할 위치를 적는다.
 
 ### 5-7. 통계, 리더보드 & 결과 모달
 - **`PlayerStats.<game>` 필드**: (예: `games`, `wins`, 전용 지표)

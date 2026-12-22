@@ -1,3 +1,4 @@
+import { MatBurst, MatMotif } from '../GameMatArt';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   beatsEggPlay, eggCard, eggExchangeChoices, eggMoves, eggPlayName, eggRankName, eggSide,
@@ -5,7 +6,7 @@ import {
 } from '../../engines/eggBoom';
 import { useTurnAlert } from '../../hooks/useTurnAlert';
 import { watchEggHand, watchEggRequest, type EggPrivateHand } from '../../services/eggBoomService';
-import type { DesktopTheme, RoomSeat } from '../../types/game';
+import type { RoomSeat } from '../../types/game';
 import { sound } from '../../utils/sound';
 import { AvatarScene } from '../AvatarScene';
 import { OverflowText } from '../OverflowText';
@@ -25,14 +26,13 @@ interface Props {
   state: EggState;
   revision: number;
   seats: RoomSeat[];
-  theme: DesktopTheme;
   host?: boolean;
   paused?: boolean;
   onAction?: (action: EggAction, revision: number) => Promise<boolean>;
   onBackToWaiting: () => void;
 }
 
-export function EggBoomGame({ matchId, state, revision, seats, theme, host = false, paused = false, onAction, onBackToWaiting }: Props) {
+export function EggBoomGame({ matchId, state, revision, seats, host = false, paused = false, onAction, onBackToWaiting }: Props) {
   const me = seats.findIndex((seat) => seat.isMe);
   const uid = seats[me]?.id;
   const team = eggSide(me);
@@ -102,7 +102,8 @@ export function EggBoomGame({ matchId, state, revision, seats, theme, host = fal
   const partnerRank = first === undefined ? 0 : state.order.indexOf((first + 2) % 4) + 1;
 
   return (
-    <div className={`px-panel felt-${theme} px-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2 text-xs text-white`}>
+    <div data-game-mat="eggboom" className="game-mat px-panel px-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2 text-xs text-white">
+
       <header className="flex flex-wrap items-center justify-between gap-2 border border-white/30 bg-[#0d2c42]/55 px-2 py-1.5">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-bold">
           <span>{state.round}판</span>
@@ -134,19 +135,20 @@ export function EggBoomGame({ matchId, state, revision, seats, theme, host = fal
             <PixelAvatar avatar={seat.avatar} className="w-5 h-5 shrink-0 md:hidden" />
             <div className="min-w-0">
               <OverflowText className="block font-bold">{seat.nickname}{seat.isMe ? ' (나)' : ''}</OverflowText>
-              <span className="block text-[#cbe7ff]">{teamName(eggSide(index))} · {placing >= 0 ? `${placing + 1}등` : `${state.counts[index]}장`}</span>
+              <span className="flex flex-wrap items-center gap-x-1 text-[#cbe7ff]"><MatMotif kind="egg" side={eggSide(index)} />{teamName(eggSide(index))} · {placing >= 0 ? `${placing + 1}등` : `${state.counts[index]}장`}</span>
               {state.passed.includes(index) && <span className="bg-[#dcecff] px-1 font-bold text-[#23476c]">넘김</span>}
             </div>
           </div>;
         })}
 
-        <section className="egg-center grid content-center justify-items-center gap-2 text-center" aria-label="가운데 패">
+        <section className="egg-center relative isolate grid content-center justify-items-center gap-2 text-center" aria-label="가운데 패">
           {result ? <>
             <p className="font-bold text-[#ffdf6f]">{state.phase === 'summary' ? `${teamName(state.wonSide)} 최종 우승!` : `${teamName(state.wonSide)} 승리 · 팀 1·${partnerRank}등`}</p>
             {state.phase === 'roundEnd' && (host ? <button type="button" disabled={busy || paused || !onAction} className="px-btn-gold h-8 px-3" onClick={() => void send({ type: 'next' })}>다음 판</button>
               : <span>방장이 다음 판을 시작합니다.</span>)}
             {state.phase === 'summary' && <button type="button" className="px-btn h-8 px-3" onClick={onBackToWaiting}>대기실로</button>}
           </> : state.pile && playing ? <>
+            {state.pile.play.power > 0 && <MatBurst key={state.pile.cards.join('-')} kind="shell" />}
             <div className="card-table-drop flex flex-wrap justify-center gap-0.5" key={state.pile.cards.join('-')}>
               {state.pile.cards.map((id) => <PlayingCard key={id} card={eggCard(id)} size="sm" wild={eggWild(id, state.level)} koreanJokers />)}
             </div>

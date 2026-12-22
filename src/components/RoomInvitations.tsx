@@ -3,6 +3,7 @@ import type { FriendProfile } from '../types/game';
 import type { RoomInvitation } from '../services/roomInvitationService';
 import { PixelModal } from './Modals';
 import { PixelAvatar } from './PixelArt';
+import { OverflowText } from './OverflowText';
 
 export interface InviteFriend extends FriendProfile {
   id: string;
@@ -32,7 +33,7 @@ export function InviteFriendsModal({ friends, onClose, onSend }: {
                 className={`flex w-full items-center gap-2 border p-2 text-left disabled:opacity-55 ${friend.online && selected.includes(friend.id)
                   ? 'border-[#3379B7] bg-[#D7ECFF]' : 'border-[#B9D7F2] bg-white'}`}>
                 <PixelAvatar avatar={friend.avatar} className="size-6" />
-                <span className="min-w-0 flex-1 truncate font-bold">{friend.nickname}</span>
+                <OverflowText className="min-w-0 flex-1 font-bold">{friend.nickname}</OverflowText>
                 <span className={friend.online ? 'text-[#21663D]' : 'text-[#4C6E91]'}>
                   {friend.online ? '접속 중' : '오프라인'}
                 </span>
@@ -77,7 +78,7 @@ export function RoomInvitationPopups({ invitation, notice, busy, onAccept, onDis
           <h2 className="px-titlebar px-3 py-1.5 font-bold">친구 초대</h2>
           <div className="space-y-2 px-3 py-2">
             <p><strong>{invitation.senderName}</strong> 님이 초대했습니다.</p>
-            <p className="break-words text-[#4C6E91]">{invitation.roomTitle}</p>
+            <OverflowText as="p" className="text-[#4C6E91]">{invitation.roomTitle}</OverflowText>
             <div className="flex justify-end gap-1.5">
               <button type="button" className="px-btn h-7 px-2" disabled={busy} onClick={onDismiss}>거절</button>
               <button type="button" className="px-btn-primary h-7 px-2" disabled={busy} onClick={onAccept}>입장</button>

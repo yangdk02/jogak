@@ -19,6 +19,7 @@ export type SoundEffect =
 
 class RetroSoundEngine {
   private ctx: AudioContext | null = null;
+  private matchResultAudio = new Map<'win' | 'lose', AudioBuffer>();
   private enabled = true;
   private volume = 0.55;
 
@@ -89,6 +90,34 @@ class RetroSoundEngine {
     noise.connect(filter).connect(gain).connect(ctx.destination);
     noise.start(at);
     this.tone(pitch, duration, 'triangle', strength * 0.62, delay, pitch * 0.68);
+  }
+
+  playMatchResult(result: 'win' | 'lose') {
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    const cached = this.matchResultAudio.get(result);
+    const clip = cached ? Promise.resolve(cached) :
+      fetch(`/audio/match-${result}.mp3`)
+        .then((response) => {
+          if (!response.ok) throw new Error('Could not load match audio');
+          return response.arrayBuffer();
+        })
+        .then((data) => ctx.decodeAudioData(data))
+        .then((buffer) => {
+          this.matchResultAudio.set(result, buffer);
+          return buffer;
+        });
+
+    void clip.then((buffer) => {
+      if (!this.enabled || this.volume <= 0.01 || ctx.state !== 'running') return;
+      const source = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      source.buffer = buffer;
+      gain.gain.value = this.volume;
+      source.connect(gain).connect(ctx.destination);
+      source.start();
+    }).catch(() => this.play(result));
   }
 
   play(fx: SoundEffect) {

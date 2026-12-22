@@ -3,6 +3,7 @@ import { BotSpeed, GAME_META, GameRoom } from '../types/game';
 import { GameBanner, PixelIcon } from './PixelArt';
 import { AvatarScene } from './AvatarScene';
 import { BotSpeedSelect } from './BotSpeedSelect';
+import { GameName, GameNamedText } from './GameName';
 
 interface WaitingRoomViewProps {
   room: GameRoom;
@@ -51,10 +52,10 @@ export function WaitingRoomView({
             <GameBanner game={room.game} className="w-full h-16 block" />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs text-[#4C6E91] tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#4C6E91] tabular-nums">
               <span>#{room.code}</span>
               <span aria-hidden="true">·</span>
-              <span>{meta.name}</span>
+              <GameName game={room.game} />
               {room.yutTeam && <span>· 2:2 팀전</span>}
               {room.game === 'blindauction' && (
                 <span>
@@ -74,7 +75,7 @@ export function WaitingRoomView({
               )}
             </div>
             <OverflowText as="h1" className="font-pixel-display text-2xl text-[#153452] mt-0.5">
-              {room.title}
+              <GameNamedText game={room.game} text={room.title} />
             </OverflowText>
             <p className="text-xs text-[#446A8F] mt-1">
               {room.seats.length < minimumPlayers

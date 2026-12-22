@@ -1,3 +1,4 @@
+import { MatMotif } from '../GameMatArt';
 import { AvatarScene } from '../AvatarScene';
 import { HandRankingsPanel } from '../HandRankingsPanel';
 import { OverflowText } from '../OverflowText';
@@ -156,12 +157,6 @@ export function DoudizhuGame({
     }
   }, []);
 
-  const feltClass =
-    settings.theme === 'teal'
-      ? 'felt-teal'
-      : settings.theme === 'lavender'
-        ? 'felt-lavender'
-        : 'felt-sky';
 
   const applyBid = useCallback(
     (playerIdx: number, bid: number) => {
@@ -468,7 +463,8 @@ export function DoudizhuGame({
 
   return (
     <div className={`flex flex-col h-full min-h-0 gap-2.5 ${shake ? 'animate-board-shake' : ''}`}>
-      <div className={`relative flex-1 min-h-[380px] border-2 border-[#23476C] ${feltClass} shadow-[inset_2px_2px_0_rgba(255,255,255,0.22),inset_-2px_-2px_0_rgba(0,0,0,0.25)] p-3 flex flex-col justify-between overflow-hidden`}>
+      <div data-game-mat="doudizhu" className={`game-mat relative flex-1 min-h-[380px] border-2 border-[#23476C] shadow-[inset_2px_2px_0_rgba(255,255,255,0.22),inset_-2px_-2px_0_rgba(0,0,0,0.25)] p-3 flex flex-col justify-between overflow-hidden`}>
+
         {/* Top HUD + Kitty (바닥패 3장) */}
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white pb-2 border-b border-white/15">
@@ -556,9 +552,9 @@ export function DoudizhuGame({
                     <p className="text-[12px] text-[#4C6E91] tabular-nums flex items-center gap-1">
                       {state.landlordIndex >= 0 && (
                         isLandlord ? (
-                          <PixelIcon name="crown" className="w-3.5 h-3.5" />
+                          <MatMotif kind="crown" motion="arrive" />
                         ) : (
-                          <span className="mona-emoji text-[12px]" aria-hidden="true">🌾</span>
+                          <MatMotif kind="grain" />
                         )
                       )}
                       <span className={isLandlord ? 'font-bold text-[#9A5B00]' : ''}>{roleLabel}</span>
@@ -631,7 +627,7 @@ export function DoudizhuGame({
               </p>
             </div>
           ) : (
-            <div className="border-2 border-dashed border-white/35 px-6 py-4 text-center text-white/85 text-xs">
+            <div className="mat-center-note px-6 py-4 text-center text-white/85 text-xs">
               먼저 낼 차례입니다. 싱글, 페어, 트리플, 스트레이트 등을 낼 수 있어요.
             </div>
           )}
@@ -651,6 +647,7 @@ export function DoudizhuGame({
             </div>
           )}
         </div>
+
 
         {/* Bottom Player / Spectator Hand */}
         {isSpectator || myIndex < 0 || !mySeat ? (

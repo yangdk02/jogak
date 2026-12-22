@@ -30,15 +30,18 @@ import { MonaEmoji, PixelAvatar, PixelIcon } from './PixelArt';
 import { BotSpeedSelect } from './BotSpeedSelect';
 import { AvatarScene } from './AvatarScene';
 import { AvatarWardrobe } from './AvatarWardrobe';
+import { GameName, GameNamedText } from './GameName';
 
 export function PixelModal({
   title,
+  game,
   onClose,
   children,
   footer,
   widthClass = 'max-w-md',
 }: {
   title: string;
+  game?: GameType;
   onClose?: () => void;
   children: ReactNode;
   footer?: ReactNode;
@@ -56,7 +59,7 @@ export function PixelModal({
     >
       <div className={`px-window w-full ${widthClass} max-h-[88vh] flex flex-col`}>
         <header className="px-titlebar flex items-center justify-between px-3 py-2">
-          <h2 className="font-pixel-display text-lg text-[#163656]">{title}</h2>
+          <h2 className="font-pixel-display text-lg text-[#163656]">{game ? <GameNamedText game={game} text={title} /> : title}</h2>
           {onClose && <button
             type="button"
             onClick={() => {
@@ -176,7 +179,7 @@ export function CreateRoomModal({
   };
 
   return (
-    <PixelModal title={lockGame ? `${meta.name} 새 방 만들기` : '새 방 만들기'} onClose={onClose}>
+    <PixelModal title={lockGame ? `${meta.name} 새 방 만들기` : '새 방 만들기'} game={lockGame ? game : undefined} onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
         {!lockGame && (
           <div>
@@ -198,7 +201,7 @@ export function CreateRoomModal({
                         : undefined
                     }
                   >
-                    {GAME_META[g].name}
+                    <GameName game={g} />
                   </span>
                 </button>
               ))}
@@ -656,7 +659,7 @@ export function ProfileModal({
               {history.slice(0, 10).map((rec) => (
                 <div key={rec.id} className="px-3 py-2 flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <span className="font-bold text-[#153452]">{GAME_META[rec.game].name}</span>
+                    <span className="font-bold text-[#153452]"><GameName game={rec.game} /></span>
                     <span className="mx-1.5 text-[#7CA2C7]" aria-hidden="true">·</span>
                     <span
                       className={
@@ -921,7 +924,7 @@ export function SettingsModal({
 export function RulesModal({ game, onClose }: { game: GameType; onClose: () => void }) {
   const meta = GAME_META[game];
   return (
-    <PixelModal title={`${meta.name} 규칙 안내`} onClose={onClose}>
+    <PixelModal title={`${meta.name} 규칙 안내`} game={game} onClose={onClose}>
       <div className="space-y-3 text-xs text-[#1D3E60]">
         <div className="flex items-center gap-2 text-[#4B6E91]">
           <PixelIcon name={game === 'yacht' || game === 'blindauction' ? 'dice' : game === 'doudizhu' ? 'swords' : game === 'onecard' ? 'onecard' : 'cards'} className="w-4 h-4" />

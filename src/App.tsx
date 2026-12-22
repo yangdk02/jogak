@@ -1,4 +1,5 @@
 import { OverflowText } from './components/OverflowText';
+import { GameNamedText } from './components/GameName';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -23,6 +24,7 @@ import { prepareChatText } from './utils/chatFilter';
 import { YachtGame } from './components/games/YachtGame';
 import { LeaderboardView } from './components/LeaderboardView';
 import { LobbyView } from './components/LobbyView';
+import { MatchResultPopup, type MatchResult } from './components/MatchResultPopup';
 import {
   CreateRoomModal,
   GameExitModal,
@@ -218,6 +220,7 @@ export default function App() {
   const [peekedMatchId, setPeekedMatchId] = useState<string | null>(null);
   const viewingActiveMatch = viewedMatchId !== null && viewedMatchId === activeMatchId;
   const [completedView, setCompletedView] = useState<{ match: MatchDoc; seats: RoomSeat[] } | null>(null);
+  const [matchResult, setMatchResult] = useState<MatchResult | null>(null);
   const [remoteSyncState, setRemoteSyncState] = useState<SerializedGameState | null>(null);
   const [remoteSyncKey, setRemoteSyncKey] = useState(0);
   const [awaitingSharedMove, setAwaitingSharedMove] = useState<{ matchId: string; revision: number } | null>(null);
@@ -287,6 +290,7 @@ export default function App() {
   const activeMatchIdRef = useRef<string | null>(null);
   const viewedMatchIdRef = useRef<string | null>(null);
   const completedViewRef = useRef<{ match: MatchDoc; seats: RoomSeat[] } | null>(null);
+  const announcedMatchIdRef = useRef<string | null>(null);
   const activeRoomIdRef = useRef<string | null>(null);
   const sharedChatRoomIdRef = useRef<string | null>(null);
   const stopRoomChatRef = useRef<{ roomId: string; unsubscribe: () => void } | null>(null);
@@ -314,6 +318,16 @@ export default function App() {
   completedViewRef.current = completedView;
   activeRoomIdRef.current = activeRoomId;
   profileRef.current = profile;
+
+  const announceMatchResult = useCallback((matchId: string, result: MatchRecord['result']) => {
+    if (result !== 'win' && result !== 'lose') return;
+    if (announcedMatchIdRef.current === matchId) return;
+    announcedMatchIdRef.current = matchId;
+    setMatchResult(result);
+    sound.playMatchResult(result);
+  }, []);
+
+  const dismissMatchResult = useCallback(() => setMatchResult(null), []);
 
   const showToast = useCallback((text: string, durationMs = 2600) => {
     setToast(text);
@@ -667,6 +681,14 @@ export default function App() {
             if (previous?.matchId === data.matchId || viewedMatchIdRef.current === data.matchId) {
               setCompletedView({ match: data, seats: hydrateSeats(data.seats, uid) });
             }
+            if (
+              !snap.metadata.fromCache && data.endReason === 'completed' &&
+              previous?.matchId === data.matchId && previous.status === 'playing' &&
+              data.seats.some((seat) => !seat.isBot && seat.id === uid)
+            ) {
+              const { result } = computeParticipantOutcome(data, uid, profileRef.current.stats);
+              announceMatchResult(data.matchId, result);
+            }
           } else {
             setCompletedView(null);
           }
@@ -716,7 +738,7 @@ export default function App() {
     );
 
     return unsub;
-  }, [accountReady, uid, activeMatchId, cancelPendingSave, surfaceAsyncError]);
+  }, [accountReady, uid, activeMatchId, cancelPendingSave, surfaceAsyncError, announceMatchResult]);
 
   // 5. Claim controlling tab outside onSnapshot on initial open/resume (owner only)
   const currentMatchId = activeMatch?.matchId ?? null;
@@ -771,7 +793,9 @@ export default function App() {
           setHistory((prev) => (prev.some((r) => r.id === rec.id) ? prev : [rec, ...prev]));
         }
         if (res.settled && res.outcome) {
-          sound.play(res.outcome.sound);
+          if (activeMatch.endReason !== 'completed' || res.outcome.result === 'draw') {
+            sound.play(res.outcome.result === 'draw' ? 'clear' : res.outcome.sound);
+          }
           showToast(
             res.avatarPoints
               ? `${res.outcome.toastMsg} 승리 보너스 +${res.avatarPoints}점`
@@ -1923,6 +1947,10 @@ export default function App() {
         });
         if (!res.alreadyConcluded) {
           settledMatchIdsRef.current.add(current.matchId);
+          if (historyEntry) {
+            announceMatchResult(current.matchId, historyEntry.result);
+            if (historyEntry.result === 'draw') sound.play('clear');
+          }
           if (res.appliedStats) {
             setProfile((prev) => ({ ...prev, stats: res.appliedStats! }));
           }
@@ -1960,7 +1988,7 @@ export default function App() {
         }
       }
     },
-    [uid, cancelPendingSave, showToast, showMatchActionError, surfaceAsyncError]
+    [uid, cancelPendingSave, showToast, showMatchActionError, surfaceAsyncError, announceMatchResult]
   );
 
   const handleLocalStatEvent = useCallback((kind: 'revolution' | 'bomb' | 'onecard') => {
@@ -1994,7 +2022,6 @@ export default function App() {
           }
         : undefined;
       const outcome = computeParticipantOutcome(finished, uid, profileRef.current.stats, counts);
-      sound.play(outcome.sound);
       void finishPersistedMatch(
         (stats) => computeParticipantOutcome(finished, uid, stats, counts).nextStats ?? stats,
         { game: current.game, result: outcome.result, summary: outcome.summary, detail: outcome.detail },
@@ -2735,9 +2762,9 @@ export default function App() {
           ) : (
             <>
               {/* Navigation Strip */}
-              <div className="bg-[#D5EAFC] border-b-2 border-[#3C658E] px-3 pt-2 flex items-end justify-between gap-4 shrink-0 overflow-x-auto">
+              <div className="bg-[#D5EAFC] border-b-2 border-[#3C658E] px-3 pt-2 flex flex-wrap sm:flex-nowrap items-end justify-between gap-x-4 gap-y-1 shrink-0 sm:overflow-x-auto">
                 {displayedRoom ? (
-                  <div className="flex items-center gap-3 pb-2 min-w-0">
+                  <div className="flex w-full items-center gap-3 pb-2 min-w-0 sm:w-auto">
                     <button
                       type="button"
                       onClick={handleLeaveOrExit}
@@ -2748,7 +2775,7 @@ export default function App() {
                     <div className="flex items-center gap-2 min-w-0 text-xs">
                       <GameIcon game={displayedRoom.game} className="w-4 h-4" />
                       <OverflowText className="font-bold text-[#143352] max-w-[180px] sm:max-w-[300px]">
-                        #{displayedRoom.code} {displayedRoom.title}
+                        #{displayedRoom.code} <GameNamedText game={displayedRoom.game} text={displayedRoom.title} />
                       </OverflowText>
                       <span className="text-[#456B91] whitespace-nowrap tabular-nums hidden md:inline">
                         {GAME_META[displayedRoom.game].name} · {displayedRoom.seats.length}/{displayedRoom.maxPlayers}명
@@ -2785,7 +2812,7 @@ export default function App() {
                 )}
 
                 {/* Right Utility Links */}
-                <div className="flex items-center gap-2 pb-2 shrink-0">
+                <div className="flex max-w-full flex-wrap items-center gap-2 pb-2 sm:flex-nowrap sm:shrink-0">
                   {isInPersistedMatch &&
                     activeMatch &&
                     isMatchOwner &&
@@ -3143,20 +3170,20 @@ export default function App() {
                       ) : renderedPersistedMatch.game === 'eggboom' ? (
                         <EggBoomGame key={renderedPersistedMatch.matchId} matchId={renderedPersistedMatch.matchId}
                           state={renderedPersistedMatch.gameState as EggState} revision={renderedPersistedMatch.revision}
-                          seats={renderedPersistedSeats} host={renderedPersistedMatch.ownerId === uid} theme={settings.theme}
+                          seats={renderedPersistedSeats} host={renderedPersistedMatch.ownerId === uid}
                           paused={gamePaused || !canManageMatch} onAction={canManageMatch ? handleEggAction : undefined}
                           onBackToWaiting={handleBackToWaiting} />
                       ) : renderedPersistedMatch.game === 'blindauction' ? (
                         <BlindAuctionGame key={renderedPersistedMatch.matchId} matchId={renderedPersistedMatch.matchId}
                           state={renderedPersistedMatch.gameState as BlindState} revision={renderedPersistedMatch.revision}
-                          seats={renderedPersistedSeats} host={renderedPersistedMatch.ownerId === uid} theme={settings.theme}
+                          seats={renderedPersistedSeats} host={renderedPersistedMatch.ownerId === uid}
                           paused={gamePaused || !canManageMatch} onAction={canManageMatch ? handleBlindAction : undefined}
                           onBackToWaiting={handleBackToWaiting} />
                       ) : renderedPersistedMatch.game === 'yut' ? (
                         <YutGame key={renderedPersistedMatch.matchId}
                           state={renderedPersistedMatch.gameState as YutState} revision={renderedPersistedMatch.revision}
                           seats={renderedPersistedSeats} canAct={canManageMatch} canRunBots={isOwnerControlling}
-                          botSpeed={renderedPersistedMatch.botSpeed} theme={settings.theme} paused={gamePaused}
+                          botSpeed={renderedPersistedMatch.botSpeed} paused={gamePaused}
                           onAction={handleYutAction} onBackToWaiting={handleBackToWaiting} />
                       ) : (
                         <YachtGame
@@ -3165,7 +3192,6 @@ export default function App() {
                           isSpectator={!renderedPersistedSeats.some((s) => s.isMe)}
                           canRunBots={isOwnerControlling}
                           canRematch={canRematch}
-                          settings={settings}
                           botSpeed={renderedPersistedMatch.botSpeed ?? 'normal'}
                           initialState={renderedPersistedMatch.gameState as SerializedYachtState}
                           remoteState={
@@ -3266,15 +3292,15 @@ export default function App() {
                         ) : spectatedMatch.game === 'eggboom' ? (
                           <EggBoomGame key={spectatedMatch.matchId} matchId={spectatedMatch.matchId}
                             state={spectatedMatch.gameState as EggState} revision={spectatedMatch.revision}
-                            seats={hydrateSeats(spectatedMatch.seats, '')} theme={settings.theme} onBackToWaiting={handleBackToWaiting} />
+                            seats={hydrateSeats(spectatedMatch.seats, '')} onBackToWaiting={handleBackToWaiting} />
                         ) : spectatedMatch.game === 'blindauction' ? (
                           <BlindAuctionGame key={spectatedMatch.matchId} matchId={spectatedMatch.matchId}
                             state={spectatedMatch.gameState as BlindState} revision={spectatedMatch.revision}
-                            seats={hydrateSeats(spectatedMatch.seats, '')} theme={settings.theme} onBackToWaiting={handleBackToWaiting} />
+                            seats={hydrateSeats(spectatedMatch.seats, '')} onBackToWaiting={handleBackToWaiting} />
                         ) : spectatedMatch.game === 'yut' ? (
                           <YutGame key={spectatedMatch.matchId} state={spectatedMatch.gameState as YutState}
                             revision={spectatedMatch.revision} seats={hydrateSeats(spectatedMatch.seats, uid ?? '')}
-                            theme={settings.theme} onBackToWaiting={handleBackToWaiting} />
+                            onBackToWaiting={handleBackToWaiting} />
                         ) : (
                           <YachtGame
                             key={`spec-${spectatedMatch.matchId}`}
@@ -3282,7 +3308,6 @@ export default function App() {
                             isSpectator={true}
                             canRunBots={false}
                             canRematch={false}
-                            settings={settings}
                             botSpeed={spectatedMatch.botSpeed ?? displayedRoom?.botSpeed ?? 'normal'}
                             initialState={spectatedMatch.gameState as SerializedYachtState}
                             remoteState={spectatedMatch.gameState as SerializedYachtState}
@@ -3563,6 +3588,7 @@ export default function App() {
         />
       )}
 
+      {matchResult && <MatchResultPopup result={matchResult} onDismiss={dismissMatchResult} />}
       {/* Subtle Toast */}
       {toast && (
         <div

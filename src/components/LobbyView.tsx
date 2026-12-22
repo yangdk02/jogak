@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { GAME_META, GAME_TYPES, GameRoom, GameType, UserProfile } from '../types/game';
 import { sound } from '../utils/sound';
 import { GameBanner, GameIcon, PixelIcon } from './PixelArt';
+import { GameName, GameNamedText } from './GameName';
 
 export interface ActiveMatchBannerInfo {
   code: string;
@@ -85,10 +86,10 @@ export function LobbyView({
             <GameIcon game={activeMatchBanner.game} className="w-6 h-6" />
             <div className="min-w-0">
               <OverflowText as="p" className="font-bold text-[#1F1200]">
-                진행 중인 게임 · #{activeMatchBanner.code} {activeMatchBanner.title}
+                진행 중인 게임 · #{activeMatchBanner.code} <GameNamedText game={activeMatchBanner.game} text={activeMatchBanner.title} />
               </OverflowText>
               <p className="text-[#78350F] tabular-nums">
-                {GAME_META[activeMatchBanner.game].name} · {activeMatchBanner.progress} · 종료 전에는 다른 게임을 시작할 수 없습니다
+                <GameName game={activeMatchBanner.game} /> · {activeMatchBanner.progress} · 종료 전에는 다른 게임을 시작할 수 없습니다
               </p>
             </div>
           </div>
@@ -127,14 +128,14 @@ export function LobbyView({
                   sound.play('click');
                   onSelectGame(game);
                 }}
-                className="px-panel group flex flex-col p-4 gap-3 text-left hover:bg-[#F0F8FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#24578A]"
+                className="px-panel group flex flex-col p-4 gap-3 text-left [container-type:inline-size] hover:bg-[#F0F8FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#24578A]"
               >
                 <span aria-hidden="true" className="block w-full border-2 border-[#3C668F] bg-[#A6D1F6] overflow-hidden">
                   <GameBanner game={game} className="w-full aspect-[2/1] block object-cover" />
                 </span>
-                <span className="flex w-full items-baseline justify-between gap-2">
-                  <span className="font-pixel-display text-2xl text-[#18395B] group-hover:text-[#2F73B5]">
-                    {meta.name}
+                <span className="flex w-full flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                  <span className="game-catalog-title font-pixel-display text-2xl text-[#18395B] group-hover:text-[#2F73B5]">
+                    <GameName game={game} />
                   </span>
                   <span className="text-xs text-[#4D7094] whitespace-nowrap tabular-nums">
                     {meta.playersLabel}
@@ -170,7 +171,7 @@ export function LobbyView({
             </div>
             <div className="flex flex-col gap-2.5 min-w-0">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h1 className="font-pixel-display text-3xl text-[#173758]">{focusedMeta.name}</h1>
+                <h1 className="font-pixel-display text-2xl sm:text-3xl text-[#173758]"><GameName game={focusedGame} /></h1>
                 <span className="text-xs text-[#4C6E91] tabular-nums">
                   {focusedMeta.genre} · {focusedMeta.playersLabel}
                 </span>
@@ -315,7 +316,7 @@ export function LobbyView({
         <div className="px-sub-titlebar flex flex-wrap items-center justify-between gap-2 px-3 py-2">
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-bold text-[#173758] whitespace-nowrap">
-              {focusedMeta ? `${focusedMeta.name} 방 목록` : '열린 방 목록'}
+              {focusedGame ? <><GameName game={focusedGame} /> 방 목록</> : '열린 방 목록'}
             </h2>
             <span className="text-xs text-[#456B91] tabular-nums whitespace-nowrap">
               {filteredRooms.length}개
@@ -427,7 +428,7 @@ export function LobbyView({
                       <td className="py-2.5 px-2 min-w-0">
                         <div className="flex items-center gap-1.5 min-w-0">
                           {(room.isPrivate || room.password) && <PixelIcon name="lock" className="w-3.5 h-3.5" />}
-                          <OverflowText className="font-bold text-[#163656]">{room.title}</OverflowText>
+                          <OverflowText className="font-bold text-[#163656]"><GameNamedText game={room.game} text={room.title} /></OverflowText>
                         </div>
                         <div className="text-[12px] text-[#587B9D] mt-0.5 tabular-nums">
                           방장 {host}

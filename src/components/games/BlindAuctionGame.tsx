@@ -1,3 +1,4 @@
+import { MatMotif } from '../GameMatArt';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BLIND_FACE_META,
@@ -19,7 +20,7 @@ import {
 } from '../../engines/blindauction';
 import { useTurnAlert } from '../../hooks/useTurnAlert';
 import { watchBlindHand, watchBlindRequest } from '../../services/blindauctionService';
-import type { DesktopTheme, RoomSeat } from '../../types/game';
+import type { RoomSeat } from '../../types/game';
 import { sound } from '../../utils/sound';
 import { AvatarScene } from '../AvatarScene';
 import { OverflowText } from '../OverflowText';
@@ -150,7 +151,6 @@ interface Props {
   state: BlindState;
   revision: number;
   seats: RoomSeat[];
-  theme: DesktopTheme;
   host?: boolean;
   paused?: boolean;
   onAction?: (action: BlindAction, revision: number) => Promise<boolean>;
@@ -162,7 +162,6 @@ export function BlindAuctionGame({
   state,
   revision,
   seats,
-  theme,
   host = false,
   paused = false,
   onAction,
@@ -294,13 +293,16 @@ export function BlindAuctionGame({
 
   return (
     <div
-      className={`px-panel felt-${theme} px-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2 text-xs text-white ${
+      data-game-mat="blindauction"
+      className={`game-mat px-panel px-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2 text-xs text-white ${
         state.phase === 'revealing' && reveal && reveal.fakeCount >= 2 ? 'board-shake' : ''
       }`}
     >
+
       {/* Header strip */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border border-white/30 bg-[#0d2c42]/60 px-2.5 py-1.5">
+      <header className="flex flex-wrap items-center justify-between gap-2 border border-white/30 bg-[#30223f]/60 px-2.5 py-1.5">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-bold tabular-nums">
+          <MatMotif key={state.phase === 'revealing' ? `open-${revision}` : 'sealed'} kind="seal" motion={state.phase === 'revealing' ? 'open' : undefined} />
           <span>{state.round}라운드</span>
           <span className="text-[#cbe7ff]">생존 {aliveCount}명 · 전체 {totalDice}개</span>
           {state.noJokerActive && (
@@ -445,6 +447,7 @@ export function BlindAuctionGame({
                 </div>
                 {isLastBidder && state.phase === 'bidding' && state.currentBid && (
                   <p className="inline-flex items-center gap-1 bg-[#fef08a] px-1 text-[#1f2937] font-bold">
+                    <MatMotif kind="tag" />
                     {BLIND_FACE_META[state.currentBid.item].short} {state.currentBid.count}개
                   </p>
                 )}
@@ -471,7 +474,7 @@ export function BlindAuctionGame({
       {/* Center Auction Stage */}
       <section
         aria-label="경매 테이블 중앙"
-        className="flex flex-1 min-h-[140px] flex-col items-center justify-center gap-2 border-2 border-white/25 bg-[#0b273b]/45 p-3 text-center"
+        className="flex flex-1 min-h-[140px] flex-col items-center justify-center gap-2 border-2 border-white/25 bg-[#2a1f3a]/40 p-3 text-center"
       >
         {state.phase === 'rolling' && (
           <div className="space-y-2">

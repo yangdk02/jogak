@@ -1,3 +1,4 @@
+import { MatMotif } from '../GameMatArt';
 import { AvatarScene } from '../AvatarScene';
 import { HandRankingsPanel } from '../HandRankingsPanel';
 import { OverflowText } from '../OverflowText';
@@ -126,6 +127,14 @@ export function DaifugoGame({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [sortMode, setSortMode] = useState<CardSortMode>(settings.defaultSort);
   const [callout, setCallout] = useState<{ id: number; text: string; tone: 'gold' | 'red' | 'sky' } | null>(null);
+  const previousOrder = useRef(state.reversed);
+  const [crownFlip, setCrownFlip] = useState(0);
+  useEffect(() => {
+    if (previousOrder.current !== state.reversed) {
+      previousOrder.current = state.reversed;
+      setCrownFlip((count) => count + 1);
+    }
+  }, [state.reversed]);
   const [shake, setShake] = useState(false);
   const [peekSpectator, setPeekSpectator] = useState(!hasHumanPlayers);
   const [showRankings, setShowRankings] = useState(false);
@@ -182,12 +191,6 @@ export function DaifugoGame({
     }
   }, []);
 
-  const feltClass =
-    settings.theme === 'teal'
-      ? 'felt-teal'
-      : settings.theme === 'lavender'
-        ? 'felt-lavender'
-        : 'felt-sky';
 
   const applyPlay = useCallback(
     (playerIdx: number, cards: Card[]) => {
@@ -504,11 +507,13 @@ export function DaifugoGame({
   return (
     <div className={`flex flex-col h-full min-h-0 gap-2.5 ${shake ? 'animate-board-shake' : ''}`}>
       {/* Table Arena */}
-      <div className={`relative flex-1 min-h-[380px] border-2 border-[#23476C] ${feltClass} shadow-[inset_2px_2px_0_rgba(255,255,255,0.22),inset_-2px_-2px_0_rgba(0,0,0,0.25)] p-3 flex flex-col justify-between overflow-hidden`}>
+      <div data-game-mat="daifugo" className={`game-mat relative flex-1 min-h-[380px] border-2 border-[#23476C] shadow-[inset_2px_2px_0_rgba(255,255,255,0.22),inset_-2px_-2px_0_rgba(0,0,0,0.25)] p-3 flex flex-col justify-between overflow-hidden`}>
+
         {/* Top HUD Strip */}
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/95 pb-2 border-b border-white/15">
             <div className="flex items-center gap-2 tabular-nums">
+              <MatMotif key={crownFlip} kind="crown" motion={crownFlip > 0 ? 'flip' : undefined} />
               <span className="font-bold">{state.roundNumber}판</span>
               {state.scores && <span>목표 {daifugoTarget(seats.length)}점</span>}
               <span aria-hidden="true" className="text-white/40">·</span>
@@ -583,7 +588,7 @@ export function DaifugoGame({
                     <OverflowText as="p" className="text-xs font-bold">{seat.nickname}</OverflowText>
                     <p className="text-[12px] text-[#4C6E91] tabular-nums">
                       {finishedPos >= 0 ? `${finishedPos + 1}위 완료` : `${count}장`}
-                      {cls ? ` · ${cls}` : ''}
+                      {cls && <> · {cls === '대부호' && <MatMotif kind="crown" />}{cls}</>}
                     </p>
                     <div className="flex items-center justify-between gap-2 min-h-[24px]">
                       {finishedPos < 0 ? <CardBackStack count={count} compact /> : <span />}
@@ -618,7 +623,7 @@ export function DaifugoGame({
               {cutCards.map((card) => <PlayingCard key={card.id} card={card} size="md" koreanJokers />)}
             </div>
           ) : (
-            <div className="border-2 border-dashed border-white/35 px-6 py-4 text-center text-white/85 text-xs">
+            <div className="mat-center-note px-6 py-4 text-center text-white/85 text-xs">
               먼저 낼 차례입니다. 원하는 장수(1~4장)로 시작하세요.
             </div>
           )}
