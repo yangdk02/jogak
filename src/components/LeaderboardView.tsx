@@ -77,7 +77,7 @@ export function LeaderboardView({ entries, onInspectUser }: LeaderboardViewProps
   const primaryMetric = (e: LeaderboardEntry): string => {
     if (tab === 'overall') return `${overallScore(e).toLocaleString()}점`;
     if (tab === 'daifugo') return `대부호 ${e.stats.daifugo.wins}회 · ${e.stats.daifugo.bestStreak}연승`;
-    if (tab === 'doudizhu') return `레이팅 ${e.stats.doudizhu.rating}`;
+    if (tab === 'doudizhu') return `실력 점수 ${e.stats.doudizhu.rating}`;
     if (tab === 'yut') return `승리 ${e.stats.yut?.wins ?? 0}회`;
     if (tab === 'onecard') return `승리 ${e.stats.onecard?.wins ?? 0}회 · 원카드 ${e.stats.onecard?.oneCardCalls ?? 0}회`;
     return `최고 ${e.stats.yacht.bestScore}점 · 요트 ${e.stats.yacht.yachtCount}회`;
@@ -173,7 +173,7 @@ export function LeaderboardView({ entries, onInspectUser }: LeaderboardViewProps
                   <th className="py-2.5 px-2 text-right whitespace-nowrap">지주 승률</th>
                   <th className="py-2.5 px-2 text-right whitespace-nowrap">소작농 승률</th>
                   <th className="py-2.5 px-2 text-right whitespace-nowrap">폭탄 사용</th>
-                  <th className="py-2.5 pl-2 pr-3 text-right whitespace-nowrap">레이팅</th>
+                  <th className="py-2.5 pl-2 pr-3 text-right whitespace-nowrap">실력 점수</th>
                 </>
               )}
               {tab === 'yacht' && (

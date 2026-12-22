@@ -32,6 +32,7 @@ import {
   SerializedDaifugoState,
 } from '../../types/match';
 import { useTurnAlert } from '../../hooks/useTurnAlert';
+import { displayCardPlay } from '../../utils/cardGameLabels';
 import { sound } from '../../utils/sound';
 import { PixelAvatar, PixelIcon } from '../PixelArt';
 import { CardBackStack, PlayingCard } from '../PlayingCard';
@@ -305,7 +306,7 @@ export function DaifugoGame({
       } else if (isEightCut(cards, state.reversed)) {
         setCutCards(cards);
         sound.play('clear');
-        showCallout('✂️ 8끊기! 필드 클리어', 'gold');
+        showCallout('✂️ 8끊기! 한 번 더 내기', 'gold');
       } else {
         sound.play('cardPlay');
         if (ev && (state.hands[playerIdx] ?? []).length === cards.length) {
@@ -508,7 +509,7 @@ export function DaifugoGame({
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/95 pb-2 border-b border-white/15">
             <div className="flex items-center gap-2 tabular-nums">
-              <span className="font-bold">라운드 {state.roundNumber}</span>
+              <span className="font-bold">{state.roundNumber}판</span>
               {state.scores && <span>목표 {daifugoTarget(seats.length)}점</span>}
               <span aria-hidden="true" className="text-white/40">·</span>
               <span className={state.reversed ? 'font-bold text-[#FDE047]' : 'text-white/90'}>
@@ -541,7 +542,7 @@ export function DaifugoGame({
                   ? isMyTurn
                     ? '내 차례'
                     : `${seats[state.turnIndex]?.nickname ?? '플레이어'} 차례`
-                  : '라운드 종료'}
+                  : '이번 판 종료'}
               </span>
             </div>
           </div>
@@ -587,9 +588,9 @@ export function DaifugoGame({
                     <div className="flex items-center justify-between gap-2 min-h-[24px]">
                       {finishedPos < 0 ? <CardBackStack count={count} compact /> : <span />}
                       {action && (
-                        <span className="text-[12px] font-bold text-[#1D4ED8] whitespace-nowrap">
-                          {action}
-                        </span>
+                        <OverflowText className="min-w-0 text-[12px] font-bold text-[#1D4ED8]">
+                          {displayCardPlay(action)}
+                        </OverflowText>
                       )}
                     </div>
                   </div>
@@ -605,20 +606,20 @@ export function DaifugoGame({
             <div className="flex flex-col items-center gap-2">
               <div key={state.pile.cards.map((card) => card.id).join('-')} className="card-table-drop flex items-center justify-center gap-1.5">
                 {state.pile.cards.map((card) => (
-                  <PlayingCard key={card.id} card={card} size="md" />
+                  <PlayingCard key={card.id} card={card} size="md" koreanJokers />
                 ))}
               </div>
               <p className="text-xs font-bold text-white bg-[#132E47]/65 px-3 py-1 border border-white/25 tabular-nums">
-                {state.pile.ownerName} · {pileEval?.label}
+                {state.pile.ownerName} · {pileEval && displayCardPlay(pileEval.label)}
               </p>
             </div>
           ) : cutCards.length > 0 ? (
             <div key={cutCards.map((card) => card.id).join('-')} className="card-table-drop flex items-center justify-center gap-1.5">
-              {cutCards.map((card) => <PlayingCard key={card.id} card={card} size="md" />)}
+              {cutCards.map((card) => <PlayingCard key={card.id} card={card} size="md" koreanJokers />)}
             </div>
           ) : (
             <div className="border-2 border-dashed border-white/35 px-6 py-4 text-center text-white/85 text-xs">
-              필드가 비어 있습니다. 원하는 장수(1~4장)로 시작하세요.
+              먼저 낼 차례입니다. 원하는 장수(1~4장)로 시작하세요.
             </div>
           )}
 
@@ -648,13 +649,13 @@ export function DaifugoGame({
                 {hasHumanPlayers ? '관전 모드 · 실시간 경기 관전 중' : '관전 모드 · 실시간 봇 대전 중'}
               </span>
               <span className="text-white/80">
-                현재 턴: {seats[state.turnIndex]?.nickname ?? '플레이어'}
+                현재 차례 {seats[state.turnIndex]?.nickname ?? '플레이어'}
               </span>
             </div>
             {!hasHumanPlayers && peekSpectator && state.hands[state.turnIndex] && (
               <div className="flex items-center overflow-x-auto pb-1 pt-1">
                 {sortHand(state.hands[state.turnIndex] ?? [], 'rank', state.reversed, true).map((c) => (
-                  <PlayingCard key={c.id} card={c} size="sm" overlap />
+                  <PlayingCard key={c.id} card={c} size="sm" overlap koreanJokers />
                 ))}
               </div>
             )}
@@ -675,7 +676,7 @@ export function DaifugoGame({
                 )}
                 {selectedEval && (
                   <span className="text-[#BAE6FD] font-bold">
-                    · 선택: {selectedEval.label}
+                    · 선택 {displayCardPlay(selectedEval.label)}
                   </span>
                 )}
               </div>
@@ -735,7 +736,7 @@ export function DaifugoGame({
               <div className="flex-1 flex items-end justify-start sm:justify-center overflow-x-auto pt-6 pb-2 px-2 min-h-[118px]">
                 {sortedMyHand.length === 0 ? (
                   <p className="text-sm font-bold text-[#FEF08A] py-6">
-                    손패를 모두 비웠습니다! 라운드 종료를 기다리는 중...
+                    손패를 모두 비웠습니다! 이번 판이 끝나기를 기다리는 중…
                   </p>
                 ) : (
                   sortedMyHand.map((card) => {
@@ -746,6 +747,7 @@ export function DaifugoGame({
                       <PlayingCard
                         key={card.id}
                         card={card}
+                        koreanJokers
                         size="md"
                         overlap
                         selected={selected}
@@ -769,7 +771,7 @@ export function DaifugoGame({
               <header className="px-titlebar px-3 py-2 flex items-center gap-2">
                 <PixelIcon name="crown" className="w-6 h-6" />
                 <h2 className="font-pixel-display text-lg text-[#153452]">
-                  {state.scores && !betweenRounds ? '대부호 최종 결과' : `라운드 ${state.roundNumber} 결과`}
+                  {state.scores && !betweenRounds ? '대부호 최종 결과' : `${state.roundNumber}판 결과`}
                 </h2>
               </header>
               <div className="p-4 space-y-3 bg-[#F4FAFF]">
@@ -803,14 +805,14 @@ export function DaifugoGame({
                 </ol>
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   {betweenRounds && !canRunBots && (
-                    <span className="text-xs text-[#4C6E91] mr-auto">방장이 다음 라운드를 시작합니다</span>
+                    <span className="text-xs text-[#4C6E91] mr-auto">방장이 다음 판을 시작합니다</span>
                   )}
                   {!betweenRounds && <button type="button" onClick={onBackToWaiting} className="px-btn h-10 px-4 text-xs font-bold">
                     대기실로
                   </button>}
                   {(betweenRounds ? canRunBots : canRematch) && (
                     <button type="button" disabled={betweenRounds && (paused || !canAdvanceRound)} onClick={handleNextRound} className="px-btn-gold h-10 px-5 text-xs">
-                      {betweenRounds || !state.scores ? '다음 라운드' : '다시 하기'}
+                      {betweenRounds || !state.scores ? '다음 판' : '다시 하기'}
                     </button>
                   )}
                 </div>
@@ -852,7 +854,7 @@ export function DaifugoGame({
               disabled={!isMyTurn || !state.pile}
               className="px-btn h-10 px-5 text-xs font-bold whitespace-nowrap"
             >
-              패스
+              넘기기
             </button>
             <button
               type="button"

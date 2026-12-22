@@ -13,6 +13,7 @@ import {
   AvatarId,
   BotSpeed,
   Card,
+  GAME_META,
   GameType,
   MatchRecord,
   PlayerStats,
@@ -699,11 +700,11 @@ export function describeMatchProgress(match: MatchDoc): string {
   }
   if (match.game === 'daifugo') {
     const gs = match.gameState as SerializedDaifugoState;
-    return gs.scores ? `라운드 ${gs.roundNumber} · 목표 ${daifugoTarget(match.seats.length)}점` : `라운드 ${gs.roundNumber}`;
+    return gs.scores ? `${gs.roundNumber}판 · 목표 ${daifugoTarget(match.seats.length)}점` : `${gs.roundNumber}판`;
   }
   if (match.game === 'doudizhu') {
     const gs = match.gameState as SerializedDoudizhuState;
-    const phase = gs.phase === 'bidding' ? '지주 경매 중' : `배수 ×${gs.multiplier}`;
+    const phase = gs.phase === 'bidding' ? '지주 정하는 중' : `배수 ×${gs.multiplier}`;
     return gs.series ? `${gs.series.round} / ${gs.series.limit}판 · ${phase}` : phase;
   }
   if (match.game === 'onecard') {
@@ -808,7 +809,7 @@ export function computeParticipantOutcome(
           },
           result: 'forfeit',
           summary: '기권 패배',
-          detail: `배수 ×${mult} · 레이팅 ${delta}`,
+          detail: `배수 ×${mult} · 실력 점수 ${delta}`,
           toastMsg: '경기를 기권했습니다. 패배가 전적에 반영되었습니다.',
           sound: 'lose',
           earnsAvatarWin: false,
@@ -905,8 +906,8 @@ export function computeParticipantOutcome(
         },
         result: 'win',
         summary: '기권승',
-        detail: `${forfeiterName}님 기권 · 레이팅 +${base}`,
-        toastMsg: `${forfeiterName}님이 기권하여 승리했습니다. 레이팅 +${base}`,
+        detail: `${forfeiterName}님 기권 · 실력 점수 +${base}`,
+        toastMsg: `${forfeiterName}님이 기권하여 승리했습니다. 실력 점수 +${base}`,
         sound: 'win',
         earnsAvatarWin: false,
       };
@@ -972,7 +973,7 @@ export function computeParticipantOutcome(
       },
       result: won ? 'win' : 'lose',
       summary: `${className} (${rank}위 / ${match.seats.length}인)`,
-      detail: `라운드 ${gs.roundNumber} · 혁명 ${rev}회`,
+      detail: `${gs.roundNumber}판 · 혁명 ${rev}회`,
       toastMsg: won
         ? '대부호 달성! 전적이 계정에 저장되었습니다.'
         : `${className} (${rank}위) 기록 저장됨.`,
@@ -1010,8 +1011,8 @@ export function computeParticipantOutcome(
         },
         result: drawn ? 'draw' : won ? 'win' : 'lose',
         summary,
-        detail: `폭탄 ${bombs}회 · 레이팅 ${ratingDelta > 0 ? '+' : ''}${ratingDelta}`,
-        toastMsg: `투지주 ${summary}`,
+        detail: `폭탄 ${bombs}회 · 실력 점수 ${ratingDelta > 0 ? '+' : ''}${ratingDelta}`,
+        toastMsg: `${GAME_META.doudizhu.name} ${summary}`,
         sound: drawn ? 'clear' : won ? 'win' : 'lose',
         earnsAvatarWin: won,
       };
@@ -1041,8 +1042,8 @@ export function computeParticipantOutcome(
       },
       result: won ? 'win' : 'lose',
       summary: `${roleKr} ${won ? '승리' : '패배'}`,
-      detail: `배수 ×${mult} · 폭탄 ${bombs}회 · 레이팅 ${deltaStr}`,
-      toastMsg: `${roleKr} ${won ? '승리' : '패배'}! 레이팅 ${deltaStr}`,
+      detail: `배수 ×${mult} · 폭탄 ${bombs}회 · 실력 점수 ${deltaStr}`,
+      toastMsg: `${roleKr} ${won ? '승리' : '패배'}! 실력 점수 ${deltaStr}`,
       sound: won ? 'win' : 'lose',
       earnsAvatarWin: won && match.seats.length > 1,
     };

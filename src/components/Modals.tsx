@@ -82,7 +82,7 @@ export function DoudizhuRoundsModal({ onClose, onStart }: {
 }) {
   const [rounds, setRounds] = useState<DoudizhuRoundLimit>(3);
   return (
-    <PixelModal title="투지주 판 수 선택" onClose={onClose} widthClass="max-w-sm">
+    <PixelModal title={`${GAME_META.doudizhu.name} 판 수 선택`} onClose={onClose} widthClass="max-w-sm">
       <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); onStart(rounds); }}>
         <fieldset>
           <legend className="mb-2 text-xs font-bold">이번 경기 판 수</legend>
@@ -369,9 +369,9 @@ function StatsSummaryGrid({ stats }: { stats: PlayerStats }) {
       <div className="px-panel p-3 space-y-1">
         <p className="font-bold text-[#173758] border-b border-[#D1E5F8] pb-1 inline-flex items-center gap-1.5 w-full">
           <MonaEmoji symbol="⚔️" className="text-[12px]" />
-          투지주
+          {GAME_META.doudizhu.name}
         </p>
-        <p>레이팅: <strong>{stats.doudizhu.rating}</strong></p>
+        <p>실력 점수 <strong>{stats.doudizhu.rating}</strong></p>
         <p>지주 승률: <strong>{pct(stats.doudizhu.landlordWins, stats.doudizhu.landlordGames)}</strong></p>
         <p>소작농 승률: <strong>{pct(stats.doudizhu.farmerWins, stats.doudizhu.farmerGames)}</strong></p>
         <p>폭탄 사용: <strong>{stats.doudizhu.bombsUsed}회</strong></p>
@@ -615,7 +615,11 @@ export function ProfileModal({
                     >
                       {rec.summary}
                     </span>
-                    <OverflowText as="p" className="text-[12px] text-[#587B9D]">{rec.detail}</OverflowText>
+                    <OverflowText as="p" className="text-[12px] text-[#587B9D]">
+                      {rec.game === 'daifugo' ? rec.detail.replace(/^라운드 (\d+)\b/, '$1판')
+                        : rec.game === 'doudizhu' ? rec.detail.replace(/ · 레이팅 (?=[+-]?\d+$)/, ' · 실력 점수 ')
+                          : rec.detail}
+                    </OverflowText>
                   </div>
                   <span className="text-[12px] text-[#587B9D] whitespace-nowrap shrink-0 tabular-nums">
                     {rec.playedAt}
@@ -888,7 +892,7 @@ function getForfeitPenaltyText(match: MatchDoc): string {
     return '즉시 최하위(패배)로 기록되며 연속 대부호 기록이 초기화됩니다.';
   }
   if (match.game === 'doudizhu') {
-    return '즉시 패배로 기록되며 현재 배수 기준으로 레이팅이 차감됩니다.';
+    return '즉시 패배로 기록되며 현재 배수에 따라 실력 점수가 줄어듭니다.';
   }
   if (match.game === 'onecard') {
     return '즉시 패배로 기록됩니다.';
@@ -1079,7 +1083,7 @@ export function GameExitModal({
           ) : (
             <>
               <p className="text-[#3C6084] leading-relaxed">
-                다른 플레이어 모두의 동의를 얻으면 승패와 레이팅 변동 없이 경기를 무효로 종료합니다.
+                다른 플레이어 모두가 동의하면 승패나 점수 변동 없이 경기를 종료합니다.
               </p>
               {isRejected && proposal?.rejectedBy && (
                 <p className="text-[#991B1B] font-bold">

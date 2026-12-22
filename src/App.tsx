@@ -2308,7 +2308,7 @@ export default function App() {
           rating: Math.max(800, prev.doudizhu.rating + delta),
         },
       });
-      detail = `배수 ×${mult} · 레이팅 ${delta}`;
+      detail = `배수 ×${mult} · 실력 점수 ${delta}`;
     } else if (current.game === 'yut') {
       deriveStats = (prev) => ({ ...prev, yut: { games: (prev.yut?.games ?? 0) + 1, wins: prev.yut?.wins ?? 0 } });
       detail = `${current.seats.length}인 경기 기권`;

@@ -17,6 +17,7 @@ import {
   BotSpeed,
   Card,
   CardSortMode,
+  GAME_META,
   RoomSeat,
   UserSettings,
 } from '../../types/game';
@@ -29,6 +30,7 @@ import {
   SerializedDoudizhuState,
 } from '../../types/match';
 import { useTurnAlert } from '../../hooks/useTurnAlert';
+import { displayCardPlay } from '../../utils/cardGameLabels';
 import { sound } from '../../utils/sound';
 import { PixelAvatar, PixelIcon } from '../PixelArt';
 import { CardBackStack, PlayingCard } from '../PlayingCard';
@@ -456,7 +458,7 @@ export function DoudizhuGame({
   if (players.length < 3) {
     return (
       <div className="px-panel p-6 text-center space-y-3">
-        <p className="text-sm font-bold text-[#153452]">투지주는 3명의 참가자가 필요합니다.</p>
+        <p className="text-sm font-bold text-[#153452]">{GAME_META.doudizhu.name}에는 참가자 세 명이 필요합니다.</p>
         <button type="button" onClick={onBackToWaiting} className="px-btn h-9 px-4 text-xs font-bold">
           대기실로
         </button>
@@ -474,7 +476,7 @@ export function DoudizhuGame({
               <span className="font-bold text-[#FDE047]">배수 ×{state.multiplier}</span>
               {state.series && <span className="font-bold">{state.series.round} / {state.series.limit}판</span>}
               <span aria-hidden="true" className="text-white/40">·</span>
-              <span>{state.phase === 'bidding' ? '지주 경매 중' : '1:2 대결 중'}</span>
+              <span>{state.phase === 'bidding' ? '지주 정하는 중' : '1:2 대결 중'}</span>
             </div>
 
             {/* 3 Kitty Cards */}
@@ -488,7 +490,7 @@ export function DoudizhuGame({
                       aria-label="비공개 바닥패"
                     />
                   ))
-                : state.kitty.map((c) => <PlayingCard key={c.id} card={c} size="sm" />)}
+                : state.kitty.map((c) => <PlayingCard key={c.id} card={c} size="sm" koreanJokers />)}
             </div>
 
             <div className="flex items-center gap-2">
@@ -566,9 +568,9 @@ export function DoudizhuGame({
                     <div className="flex items-center justify-between gap-2 min-h-[24px]">
                       <CardBackStack count={handLen} compact />
                       {action && (
-                        <span className="text-[12px] font-bold text-[#1D4ED8] whitespace-nowrap">
-                          {action}
-                        </span>
+                        <OverflowText className="min-w-0 text-[12px] font-bold text-[#1D4ED8]">
+                          {displayCardPlay(action, state.phase === 'bidding')}
+                        </OverflowText>
                       )}
                     </div>
                   </div>
@@ -584,7 +586,7 @@ export function DoudizhuGame({
             <div className="px-panel p-4 text-center max-w-sm w-full space-y-3">
               <div className="flex items-center justify-center gap-1.5">
                 <PixelIcon name="crown" className="w-6 h-6" />
-                <p className="font-pixel-display text-lg text-[#153452]">지주 경매</p>
+                <p className="font-pixel-display text-lg text-[#153452]">지주 정하기</p>
               </div>
               <p className="text-xs text-[#3C6084] tabular-nums">
                 현재 최고 입찰: <strong>{state.highBid > 0 ? `${state.highBid}점` : '없음'}</strong>
@@ -595,9 +597,9 @@ export function DoudizhuGame({
                   <button
                     type="button"
                     onClick={() => applyBid(myIndex, 0)}
-                    className="px-btn h-10 text-xs font-bold"
+                    className="px-btn h-10 text-xs font-bold whitespace-nowrap"
                   >
-                    패스
+                    입찰 안 함
                   </button>
                   {[1, 2, 3].map((pt) => (
                     <button
@@ -621,16 +623,16 @@ export function DoudizhuGame({
             <div className="flex flex-col items-center gap-2">
               <div key={state.pile.cards.map((card) => card.id).join('-')} className="card-table-drop flex flex-wrap items-center justify-center gap-1">
                 {state.pile.cards.map((card) => (
-                  <PlayingCard key={card.id} card={card} size="md" />
+                  <PlayingCard key={card.id} card={card} size="md" koreanJokers />
                 ))}
               </div>
               <p className="text-xs font-bold text-white bg-[#132E47]/65 px-3 py-1 border border-white/25">
-                {state.pile.ownerName} · {state.pile.eval.label}
+                {state.pile.ownerName} · {displayCardPlay(state.pile.eval.label)}
               </p>
             </div>
           ) : (
             <div className="border-2 border-dashed border-white/35 px-6 py-4 text-center text-white/85 text-xs">
-              선공 차례입니다. 싱글, 페어, 트리플, 스트레이트 등을 낼 수 있어요.
+              먼저 낼 차례입니다. 한 장이나 같은 숫자 두 장 이상, 연속패 등을 낼 수 있어요.
             </div>
           )}
 
@@ -656,16 +658,16 @@ export function DoudizhuGame({
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <span className="inline-flex items-center gap-1.5 font-bold">
                 <PixelIcon name="eye" className="w-4 h-4" />
-                관전 모드 · 투지주 1:2 실시간 관전
+                {GAME_META.doudizhu.name} · 관전 중
               </span>
               <span className="text-white/80">
-                현재 턴: {players[state.turnIndex]?.nickname ?? '플레이어'}
+                현재 차례 {players[state.turnIndex]?.nickname ?? '플레이어'}
               </span>
             </div>
             {!hasHumanPlayers && peekSpectator && state.hands[state.turnIndex] && (
               <div className="flex items-center overflow-x-auto pb-1 pt-1">
                 {sortHand(state.hands[state.turnIndex] ?? [], 'rank', false, false).map((c) => (
-                  <PlayingCard key={c.id} card={c} size="sm" overlap />
+                  <PlayingCard key={c.id} card={c} size="sm" overlap koreanJokers />
                 ))}
               </div>
             )}
@@ -684,7 +686,7 @@ export function DoudizhuGame({
                   </span>
                 )}
                 {selectedEval && (
-                  <span className="text-[#BAE6FD] font-bold">· {selectedEval.label}</span>
+                  <span className="text-[#BAE6FD] font-bold">· {displayCardPlay(selectedEval.label)}</span>
                 )}
                 {selectedCards.length > 0 && !selectedEval && (
                   <span className="text-[#FCA5A5]">· 조합 불일치</span>
@@ -753,6 +755,7 @@ export function DoudizhuGame({
                     <PlayingCard
                       key={card.id}
                       card={card}
+                      koreanJokers
                       size="md"
                       overlap
                       selected={selected}
@@ -775,7 +778,7 @@ export function DoudizhuGame({
               <header className="px-titlebar px-3 py-2 flex items-center gap-2">
                 <PixelIcon name="trophy" className="w-6 h-6" />
                 <h2 className="font-pixel-display text-lg text-[#153452]">
-                  {state.series && !betweenRounds ? '투지주 최종 결과'
+                  {state.series && !betweenRounds ? `${GAME_META.doudizhu.name} 최종 결과`
                     : `${state.series ? `${state.series.round}판 · ` : ''}${landlordWon ? '지주 승리!' : '소작농 팀 승리!'}`}
                 </h2>
               </header>
@@ -863,7 +866,7 @@ export function DoudizhuGame({
               disabled={!isMyTurn || state.phase !== 'playing' || !state.pile}
               className="px-btn h-10 px-5 text-xs font-bold whitespace-nowrap"
             >
-              패스
+              넘기기
             </button>
             <button
               type="button"

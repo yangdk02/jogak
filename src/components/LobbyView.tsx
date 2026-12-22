@@ -197,7 +197,7 @@ export function LobbyView({
                 {focusedGame === 'doudizhu' && (
                   <>
                     <span>
-                      레이팅 <strong className="text-[#163656]">{profile.stats.doudizhu.rating}</strong>
+                      실력 점수 <strong className="text-[#163656]">{profile.stats.doudizhu.rating}</strong>
                     </span>
                     <span aria-hidden="true" className="text-[#8AB2D8]">·</span>
                     <span>

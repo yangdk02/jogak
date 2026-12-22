@@ -1,4 +1,4 @@
-import { GameType } from '../types/game';
+import { GAME_META, GameType } from '../types/game';
 import { LOWER_CATEGORIES, YachtCategory } from '../engines/yacht';
 import { SmallDiceFace } from './PixelDice';
 
@@ -34,7 +34,7 @@ export function HandRankingsPanel({
           {game === 'daifugo'
             ? '대부호 족보 · 서열'
             : game === 'doudizhu'
-              ? '투지주 족보 (9종)'
+              ? `${GAME_META.doudizhu.name} 족보 (9종)`
               : game === 'onecard'
                 ? '원카드 규칙 · 상성'
                 : '요트 족보'}
@@ -53,10 +53,10 @@ export function HandRankingsPanel({
               : '3 < 4 < 5 < 6 < 7 < 8 < 9 < 10 < J < Q < K < A < 2 < 조커'}
           </p>
           <ul className="grid sm:grid-cols-2 gap-x-4 gap-y-1 text-[#2A4D70]">
-            <li><strong>싱글 · 페어 · 트리플:</strong> 같은 숫자 1~3장 (필드와 같은 장수)</li>
+            <li><strong>한 장 · 같은 숫자 두 장·세 장</strong> 가운데 패와 같은 장수로 냅니다.</li>
             <li><strong>조커:</strong> 단독 최강 또는 다른 숫자와 묶어 사용</li>
             <li><strong>혁명 (4장):</strong> 같은 숫자 4장 → 서열 즉시 반전 (조커 유지)</li>
-            <li><strong>8끊기:</strong> 8이 포함된 패 → 필드 즉시 정리 후 선공</li>
+            <li><strong>8끊기</strong> 8이 포함된 패를 내면 가운데 패를 치우고 다시 냅니다.</li>
           </ul>
         </div>
       )}
@@ -65,18 +65,18 @@ export function HandRankingsPanel({
         <div className="space-y-1.5 leading-relaxed">
           <p>
             <strong className="text-[#1D5B96]">카드 서열:</strong>{' '}
-            3 &lt; 4 &lt; 5 &lt; 6 &lt; 7 &lt; 8 &lt; 9 &lt; 10 &lt; J &lt; Q &lt; K &lt; A &lt; 2 &lt; 소조커 &lt; 대조커
+            3 &lt; 4 &lt; 5 &lt; 6 &lt; 7 &lt; 8 &lt; 9 &lt; 10 &lt; J &lt; Q &lt; K &lt; A &lt; 2 &lt; 흑백 조커 &lt; 색깔 조커
           </p>
           <ul className="grid sm:grid-cols-3 gap-x-3 gap-y-1 text-[#2A4D70]">
-            <li><strong>싱글 (1):</strong> 단일 카드</li>
-            <li><strong>페어 (2):</strong> 같은 숫자 2장</li>
-            <li><strong>트리플 (3):</strong> 같은 숫자 3장</li>
-            <li><strong>트리플+1 (4):</strong> 3장 + 아무 1장</li>
-            <li><strong>풀하우스 (5):</strong> 3장 + 페어 2장</li>
-            <li><strong>스트레이트 (5+):</strong> 연속 5장 이상 (3~A)</li>
-            <li><strong>연페어 (6+):</strong> 연속 3페어 이상 (3~A)</li>
-            <li><strong className="text-[#B91C1C]">폭탄 (4):</strong> 같은 숫자 4장 (배수 ×2)</li>
-            <li><strong className="text-[#B91C1C]">로켓 (2):</strong> 소·대조커 최강 (배수 ×2)</li>
+            <li><strong>한 장</strong></li>
+            <li><strong>같은 숫자 두 장</strong></li>
+            <li><strong>같은 숫자 세 장</strong></li>
+            <li><strong>트리플+1</strong> 같은 숫자 세 장에 아무 카드 한 장을 붙입니다.</li>
+            <li><strong>세 장 + 두 장</strong> 예를 들어 7 세 장과 9 두 장입니다.</li>
+            <li><strong>연속패</strong> 이어지는 숫자 다섯 장 이상입니다 (3~A).</li>
+            <li><strong>연속 짝패</strong> 이어지는 숫자의 짝이 세 묶음 이상입니다 (3~A).</li>
+            <li><strong className="text-[#B91C1C]">폭탄</strong> 같은 숫자 네 장입니다 (배수 ×2).</li>
+            <li><strong className="text-[#B91C1C]">로켓 폭탄</strong> 흑백 조커와 색깔 조커 한 장씩입니다 (배수 ×2).</li>
           </ul>
         </div>
       )}

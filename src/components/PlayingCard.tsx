@@ -70,6 +70,7 @@ interface PlayingCardProps {
   overlap?: boolean;
   onClick?: () => void;
   disabled?: boolean;
+  koreanJokers?: boolean;
 }
 
 export function PlayingCard({
@@ -81,6 +82,7 @@ export function PlayingCard({
   overlap = false,
   onClick,
   disabled = false,
+  koreanJokers = false,
 }: PlayingCardProps) {
   const isRed = card.suit === 'H' || card.suit === 'D' || card.value === 15;
   const isJoker = card.suit === 'J';
@@ -115,8 +117,8 @@ export function PlayingCard({
           : card.suit === 'C'
             ? '클로버'
             : card.value === 15
-              ? '대조커'
-              : '소조커';
+              ? (koreanJokers ? '색깔 조커' : '대조커')
+              : (koreanJokers ? '흑백 조커' : '소조커');
 
   const content = (
     <div
@@ -133,7 +135,7 @@ export function PlayingCard({
             <SuitPip suit="J" className={size === 'sm' ? 'w-4 h-4' : 'w-6 h-6'} />
             {size !== 'sm' && (
               <span className="text-[12px] font-bold tracking-tight leading-none mt-0.5">
-                {card.value === 15 ? 'BIG' : 'SM'}
+                {card.value === 15 ? (koreanJokers ? '색깔' : 'BIG') : (koreanJokers ? '흑백' : 'SM')}
               </span>
             )}
           </div>
