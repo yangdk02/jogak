@@ -121,6 +121,10 @@ export function sanitizeStats(raw?: Partial<PlayerStats> | null): PlayerStats {
       bankrupted: clampInt(o.bankrupted, 0, 1000000),
       oneCardCalls: clampInt(o.oneCardCalls, 0, 1000000),
     },
+    ...(raw?.yut ? { yut: {
+      games: clampInt(raw.yut.games, 0, 1000000),
+      wins: clampInt(raw.yut.wins, 0, 1000000),
+    } } : {}),
   };
 }
 
@@ -328,6 +332,7 @@ export async function startMatchTransaction(params: {
       let finalTitle = cleanTitle;
       let finalMax = cleanMax;
       let finalBotSpeed = normalizeBotSpeed(params.botSpeed, 'normal');
+      let yutTeam = options?.yutTeam === true;
 
       if (roomRef) {
         if (!roomSnap || !roomSnap.exists()) {
@@ -344,12 +349,13 @@ export async function startMatchTransaction(params: {
           sanitizeSeat({ ...s, avatar: sanitizeAvatar(s.avatar) })
         );
         finalGame = roomData.game;
+        yutTeam = roomData.yutTeam === true;
         finalCode = (roomData.code ?? '').trim().slice(0, 12) || cleanCode;
         finalTitle = (roomData.title ?? '').trim().slice(0, 40) || cleanTitle;
         finalMax = clampInt(roomData.maxPlayers, 1, 6);
         finalBotSpeed = normalizeBotSpeed(roomData.botSpeed, 'normal');
         const meta = GAME_META[finalGame];
-        if (finalSeats.length < meta.minPlayers) {
+        if (finalSeats.length < (yutTeam ? 4 : meta.minPlayers)) {
           return { error: 'not_enough_players' };
         }
         if (requireAllReady && !finalSeats.every((s) => s.isHost || s.isReady)) {
@@ -380,7 +386,7 @@ export async function startMatchTransaction(params: {
       const gameState =
         !roomRef && initialGameState
           ? initialGameState
-          : createInitialGameState(finalGame, finalSeats.length, cleanOptions);
+          : createInitialGameState(finalGame, finalSeats.length, { ...cleanOptions, yutTeam });
 
       const cleanControllerId = /^[a-zA-Z0-9_-]{1,64}$/.test(controllerId)
         ? controllerId

@@ -157,7 +157,7 @@ export function OneCardGame({
     !state.bankrupt[myIndex] &&
     state.turnIndex === myIndex;
 
-  useTurnAlert(isMyTurn && !paused);
+  useTurnAlert(isMyTurn, paused);
 
   const applyResult = useCallback(
     (result: ReturnType<typeof applyOneCardPlay>, urgent = true) => {
@@ -447,12 +447,12 @@ export function OneCardGame({
                         <button
                           type="button"
                           onClick={() => handleCatchOneCard(idx)}
-                          className="px-btn-danger h-6 px-2 text-[11px] font-bold whitespace-nowrap"
+                          className="px-btn-danger h-6 px-2 text-xs font-bold whitespace-nowrap"
                         >
                           원카드 잡기!
                         </button>
                       ) : action ? (
-                        <span className="text-[11px] font-bold text-[#1D4ED8] truncate">
+                        <span className="text-xs font-bold text-[#1D4ED8] truncate">
                           {action}
                         </span>
                       ) : null}
@@ -464,7 +464,7 @@ export function OneCardGame({
                     {sortOneCardHand(state.hands[idx] ?? []).map((card) => (
                       <span
                         key={card.id}
-                        className="px-1 py-0.5 bg-white border border-[#94A3B8] text-[11px] font-bold text-[#182B40]"
+                        className="px-1 py-0.5 bg-white border border-[#94A3B8] text-xs font-bold text-[#182B40]"
                       >
                         {formatOneCardLabel(card)}
                       </span>
@@ -554,14 +554,14 @@ export function OneCardGame({
                 {state.freePlayAfterJoker ? (
                   <>
                     <span className="text-lg font-bold leading-none">★</span>
-                    <span className="text-[11px] font-bold mt-1 whitespace-nowrap">자유 제출</span>
+                    <span className="text-xs font-bold mt-1 whitespace-nowrap">자유 제출</span>
                   </>
                 ) : (
                   <>
                     <span className={`text-3xl leading-none ${SUIT_COLOR[state.currentSuit]}`}>
                       {ONE_CARD_SUIT_SYMBOL[state.currentSuit]}
                     </span>
-                    <span className={`text-[11px] font-bold mt-1 whitespace-nowrap ${SUIT_COLOR[state.currentSuit]}`}>
+                    <span className={`text-xs font-bold mt-1 whitespace-nowrap ${SUIT_COLOR[state.currentSuit]}`}>
                       {ONE_CARD_SUIT_NAME[state.currentSuit]}
                       {state.suitChangedBySeven ? '!' : ''}
                     </span>
@@ -606,7 +606,7 @@ export function OneCardGame({
                       aria-label={ONE_CARD_SUIT_NAME[suit]}
                       className={`px-btn min-h-[76px] py-[10px] px-[8px] flex flex-col items-center justify-center gap-[6px] font-bold hover:bg-[#DBEAFE] ${SUIT_COLOR[suit]}`}
                     >
-                      <span className="text-[28px] leading-none">{ONE_CARD_SUIT_SYMBOL[suit]}</span>
+                      <span className="text-2xl leading-none">{ONE_CARD_SUIT_SYMBOL[suit]}</span>
                       <span className="text-[12px] leading-none whitespace-nowrap">{ONE_CARD_SUIT_NAME[suit]}</span>
                     </button>
                   ))}
@@ -700,7 +700,7 @@ export function OneCardGame({
                 <div className="flex items-center gap-2">
                   <strong className="text-[#163656]">{mySeat?.nickname ?? '나'}</strong>
                   <span
-                    className={`px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${
+                    className={`px-1.5 py-0.5 text-xs font-bold tabular-nums ${
                       myIsBankrupt
                         ? 'bg-[#DC2626] text-white'
                         : myIsDanger
@@ -711,12 +711,12 @@ export function OneCardGame({
                     {myIsBankrupt ? '파산' : `${myHand.length}장${myIsDanger ? ' 위험!' : ''}`}
                   </span>
                   {state.saidOneCard[myIndex] && myHand.length === 1 && (
-                    <span className="px-1.5 py-0.5 text-[11px] font-bold bg-[#F59E0B] text-white">
+                    <span className="px-1.5 py-0.5 text-xs font-bold bg-[#F59E0B] text-white">
                       원카드!
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] text-[#4C6E91]">
+                <p className="text-xs text-[#4C6E91]">
                   {myIsBankrupt
                     ? '16장 이상으로 파산했습니다. 게임 종료를 기다리는 중입니다.'
                     : isMyTurn
@@ -759,7 +759,7 @@ export function OneCardGame({
               <button
                 type="button"
                 onClick={onToggleHighlight}
-                className="px-btn h-9 px-2.5 text-[11px] font-bold whitespace-nowrap"
+                className="px-btn h-9 px-2.5 text-xs font-bold whitespace-nowrap"
               >
                 {settings.highlightPlayable ? '강조 ON' : '강조 OFF'}
               </button>

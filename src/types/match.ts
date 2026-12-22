@@ -1,4 +1,5 @@
 import { Timestamp } from 'firebase/firestore';
+import { createYutState, yutFinishedCount, yutSide, type YutState } from '../engines/yut';
 import { DaifugoPile, dealDaifugo, getDaifugoClasses } from '../engines/daifugo';
 import { dealDoudizhu, DoudizhuPile } from '../engines/doudizhu';
 import {
@@ -53,6 +54,7 @@ export interface StoredSpectator {
 }
 
 export interface RoomDoc {
+  yutTeam?: boolean;
   roomId: string;
   code: string;
   title: string;
@@ -129,6 +131,7 @@ export interface DoudizhuSeries {
 }
 
 export interface MatchStartOptions {
+  yutTeam?: boolean;
   roundNumber?: number;
   prevClasses?: Record<string, string>;
   gameId?: number;
@@ -246,7 +249,8 @@ export type SerializedGameState =
   | SerializedDaifugoState
   | SerializedDoudizhuState
   | SerializedYachtState
-  | SerializedOneCardState;
+  | SerializedOneCardState
+  | YutState;
 
 export interface MatchDoc {
   botSpeed?: BotSpeed;
@@ -672,6 +676,7 @@ export function createInitialGameState(
   if (game === 'onecard') {
     return serializeOneCard(createInitialOneCardState(seatCount, options?.gameId ?? 1));
   }
+  if (game === 'yut') return createYutState(seatCount, options?.yutTeam);
 
   return sanitizeYachtState({
     gameId: options?.gameId ?? 1,
@@ -688,6 +693,10 @@ export function createInitialGameState(
 }
 
 export function describeMatchProgress(match: MatchDoc): string {
+  if (match.game === 'yut') {
+    const state = match.gameState as YutState;
+    return `${state.team ? '2:2 팀전' : '개인전'} · 완주 ${yutFinishedCount(state, yutSide(state.turnIndex, state.team))} / 4`;
+  }
   if (match.game === 'daifugo') {
     const gs = match.gameState as SerializedDaifugoState;
     return gs.scores ? `라운드 ${gs.roundNumber} · 목표 ${daifugoTarget(match.seats.length)}점` : `라운드 ${gs.roundNumber}`;
@@ -734,6 +743,25 @@ export function computeParticipantOutcome(
         : '참가자 전원 동의로 경기가 무효 처리되었습니다.',
       sound: 'clear',
       earnsAvatarWin: false,
+    };
+  }
+
+  if (match.game === 'yut') {
+    const state = match.gameState as YutState;
+    const side = yutSide(myIdx, state.team);
+    const forfeited = match.status === 'forfeited';
+    const quitter = match.seats.findIndex((seat) => seat.id === (match.forfeitedBy ?? match.ownerId));
+    const lostByForfeit = forfeited && yutSide(quitter, state.team) === side;
+    const won = myIdx >= 0 && (forfeited ? !lostByForfeit : state.winnerSide === side);
+    const stats = prevStats.yut ?? { games: 0, wins: 0 };
+    return {
+      nextStats: { ...prevStats, yut: { games: stats.games + 1, wins: stats.wins + Number(won) } },
+      result: forfeited && quitter === myIdx ? 'forfeit' : won ? 'win' : 'lose',
+      summary: won ? (forfeited ? '기권승' : '승리') : (lostByForfeit ? '기권 패배' : '패배'),
+      detail: `${state.team ? '2:2 팀전' : `${match.seats.length}인 개인전`} · 완주 ${yutFinishedCount(state, side)} / 4`,
+      toastMsg: won ? '윷놀이 승리!' : '윷놀이가 끝났습니다.',
+      sound: won ? 'win' : 'lose',
+      earnsAvatarWin: won && !forfeited,
     };
   }
 

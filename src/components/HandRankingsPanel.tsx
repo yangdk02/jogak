@@ -39,7 +39,7 @@ export function HandRankingsPanel({
                 ? '원카드 규칙 · 상성'
                 : '요트 족보'}
         </strong>
-        <button type="button" onClick={onClose} className="px-btn h-6 px-2 text-[11px] font-bold">
+        <button type="button" onClick={onClose} className="px-btn h-6 px-2 text-xs font-bold">
           닫기
         </button>
       </div>
@@ -109,7 +109,7 @@ export function HandRankingsPanel({
             <li><strong>K (한 장 더):</strong> 같은 문양/K 추가 제출 (없으면 1장)</li>
             <li><strong className="text-[#B91C1C]">파산:</strong> 손패 16장↑ 즉시 탈락 · 13장↑ 경고</li>
           </ul>
-          <p className="text-[11px] text-[#446A8F]">
+          <p className="text-xs text-[#446A8F]">
             조커 공격을 먹은 직후 차례는 문양·숫자 제한 없이 아무 카드나 낼 수 있습니다.
           </p>
         </div>

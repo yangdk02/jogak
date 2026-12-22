@@ -268,7 +268,7 @@ export function ChatSidebar({
               >
                 <span>친구 ({accepted.length})</span>
                 {incoming.length > 0 && (
-                  <span className="px-1 text-[10px] leading-tight bg-[#F59E0B] text-[#1F1200] font-bold">
+                  <span className="px-1 text-xs leading-tight bg-[#F59E0B] text-[#1F1200] font-bold">
                     +{incoming.length}
                   </span>
                 )}
@@ -404,7 +404,7 @@ export function ChatSidebar({
                     />
                     {friendQuery.trim().length > 0 && (
                       searchMatches.length === 0 ? (
-                        <p className="text-[11px] text-[#5A7D9F] px-1">
+                        <p className="text-xs text-[#5A7D9F] px-1">
                           추가할 수 있는 유저가 없습니다.
                         </p>
                       ) : (
@@ -422,7 +422,7 @@ export function ChatSidebar({
                                   onSendFriendRequest({ id: u.id, nickname: u.nickname, avatar: u.avatar });
                                   setFriendQuery('');
                                 }}
-                                className="px-btn-primary h-6 px-2 text-[11px] font-bold whitespace-nowrap shrink-0"
+                                className="px-btn-primary h-6 px-2 text-xs font-bold whitespace-nowrap shrink-0"
                               >
                                 추가
                               </button>
@@ -436,7 +436,7 @@ export function ChatSidebar({
 
                 {incoming.length > 0 && (
                   <div className="space-y-1">
-                    <p className="text-[11px] font-bold text-[#9A5B00] px-1">
+                    <p className="text-xs font-bold text-[#9A5B00] px-1">
                       받은 요청 ({incoming.length})
                     </p>
                     {incoming.map((f) => {
@@ -462,7 +462,7 @@ export function ChatSidebar({
                                 type="button"
                                 disabled={busy}
                                 onClick={() => onAcceptFriendRequest(f.id)}
-                                className="px-btn-primary h-6 px-1.5 text-[11px] font-bold"
+                                className="px-btn-primary h-6 px-1.5 text-xs font-bold"
                               >
                                 수락
                               </button>
@@ -472,7 +472,7 @@ export function ChatSidebar({
                                 type="button"
                                 disabled={busy}
                                 onClick={() => onRemoveFriend(f.id)}
-                                className="px-btn h-6 px-1.5 text-[11px]"
+                                className="px-btn h-6 px-1.5 text-xs"
                               >
                                 거절
                               </button>
@@ -486,7 +486,7 @@ export function ChatSidebar({
 
                 {outgoing.length > 0 && (
                   <div className="space-y-1">
-                    <p className="text-[11px] font-bold text-[#4B6E91] px-1">
+                    <p className="text-xs font-bold text-[#4B6E91] px-1">
                       보낸 요청 ({outgoing.length})
                     </p>
                     {outgoing.map((f) => {
@@ -511,7 +511,7 @@ export function ChatSidebar({
                               type="button"
                               disabled={busy}
                               onClick={() => onRemoveFriend(f.id)}
-                              className="px-btn h-6 px-1.5 text-[11px] shrink-0"
+                              className="px-btn h-6 px-1.5 text-xs shrink-0"
                             >
                               취소
                             </button>
@@ -525,7 +525,7 @@ export function ChatSidebar({
                 {accepted.length > 0 ? (
                   <div className="space-y-0.5">
                     {(incoming.length > 0 || outgoing.length > 0) && (
-                      <p className="text-[11px] font-bold text-[#2C537A] px-1">
+                      <p className="text-xs font-bold text-[#2C537A] px-1">
                         친구 ({accepted.length})
                       </p>
                     )}
@@ -551,7 +551,7 @@ export function ChatSidebar({
                               type="button"
                               disabled={busy}
                               onClick={() => onRemoveFriend(f.id)}
-                              className="text-[11px] text-[#7A98B5] hover:text-[#991B1B] hover:underline bg-transparent border-0 px-1 shrink-0"
+                              className="text-xs text-[#7A98B5] hover:text-[#991B1B] hover:underline bg-transparent border-0 px-1 shrink-0"
                             >
                               삭제
                             </button>
@@ -564,7 +564,7 @@ export function ChatSidebar({
                   incoming.length === 0 &&
                   outgoing.length === 0 &&
                   friendQuery.trim().length === 0 && (
-                    <p className="text-[11px] text-[#587B9D] text-center py-3 px-2 leading-relaxed">
+                    <p className="text-xs text-[#587B9D] text-center py-3 px-2 leading-relaxed">
                       아직 친구가 없습니다. 위에서 닉네임을 검색하거나 랭킹·유저 목록에서 추가해 보세요.
                     </p>
                   )

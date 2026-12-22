@@ -429,6 +429,13 @@ function OneCardBanner({ className }: { className?: string }) {
 }
 
 export function GameBanner({ game, className }: { game: GameType; className?: string }) {
+  if (game === 'yut') return (
+    <div className={`grid place-items-center bg-[#9ec5a4] ${className ?? ''}`} aria-hidden="true">
+      <div className="flex h-3/5 w-3/5 items-center justify-center gap-[8%] border-4 border-[#795338] bg-[#fae5b5] shadow-[3px_3px_0_#42694d]">
+        {[0, 1, 2, 3].map((i) => <span key={i} className={`h-3/5 w-[7%] rotate-[-18deg] border-2 border-[#68462f] ${i % 2 ? 'bg-[#a8744e]' : 'bg-[#ffe0a0]'}`} />)}
+      </div>
+    </div>
+  );
   if (game === 'daifugo') return <DaifugoBanner className={className} />;
   if (game === 'doudizhu') return <DoudizhuBanner className={className} />;
   if (game === 'onecard') return <OneCardBanner className={className} />;
@@ -516,6 +523,10 @@ export function PixelIcon({
 }
 
 export function GameIcon({ game, className }: { game: GameType; className?: string }) {
+  if (game === 'yut') return <span aria-hidden="true" className={`inline-flex items-center justify-center gap-[10%] ${className ?? ''}`}>
+    <span className="h-[75%] w-1/4 rotate-[-18deg] border border-[#70472d] bg-[#f3d18a]" />
+    <span className="h-[75%] w-1/4 rotate-[-18deg] border border-[#70472d] bg-[#b38256]" />
+  </span>;
   if (game === 'daifugo') return <PixelIcon name="cards" className={className} />;
   if (game === 'doudizhu') return <PixelIcon name="swords" className={className} />;
   if (game === 'onecard') return <PixelIcon name="onecard" className={className} />;

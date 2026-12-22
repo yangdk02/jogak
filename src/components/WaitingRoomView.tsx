@@ -38,7 +38,8 @@ export function WaitingRoomView({
     ? room.hostId === (mySeat?.id ?? mySpectator?.id)
     : Boolean(mySeat?.isHost);
   const isPrivate = Boolean(room.isPrivate || room.password);
-  const canStart = room.seats.length >= meta.minPlayers && room.seats.every((s) => s.isReady || s.isHost);
+  const minimumPlayers = room.yutTeam ? 4 : meta.minPlayers;
+  const canStart = room.seats.length >= minimumPlayers && room.seats.every((s) => s.isReady || s.isHost);
   const canSwitchToPlayer = isSpectator && room.seats.length < room.maxPlayers;
 
   return (
@@ -54,6 +55,7 @@ export function WaitingRoomView({
               <span>#{room.code}</span>
               <span aria-hidden="true">·</span>
               <span>{meta.name}</span>
+              {room.yutTeam && <span>· 2:2 팀전</span>}
               <span aria-hidden="true">·</span>
               <span>{room.seats.length}/{room.maxPlayers}명</span>
               {isPrivate && (
@@ -70,10 +72,10 @@ export function WaitingRoomView({
               {room.title}
             </OverflowText>
             <p className="text-xs text-[#446A8F] mt-1">
-              {room.seats.length < meta.minPlayers
+              {room.seats.length < minimumPlayers
                 ? isRoomHost
-                  ? `최소 ${meta.minPlayers}명이 필요합니다. 친구를 초대하거나 빈 자리에 봇을 추가해 보세요.`
-                  : `최소 ${meta.minPlayers}명이 필요합니다. 다른 참가자를 기다리고 있어요.`
+                  ? `최소 ${minimumPlayers}명이 필요합니다. 친구를 초대하거나 빈 자리에 봇을 추가해 보세요.`
+                  : `최소 ${minimumPlayers}명이 필요합니다. 다른 참가자를 기다리고 있어요.`
                 : !canStart
                   ? '모든 참여자가 준비 완료되면 게임을 시작할 수 있어요.'
                   : isRoomHost

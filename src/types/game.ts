@@ -1,6 +1,6 @@
 import type { AvatarStyle } from './avatar';
 
-export type GameType = 'daifugo' | 'doudizhu' | 'yacht' | 'onecard';
+export type GameType = 'daifugo' | 'doudizhu' | 'yacht' | 'onecard' | 'yut';
 
 export type MainTab = 'lobby' | 'games' | 'ranking';
 
@@ -58,6 +58,7 @@ export interface PlayerStats {
   doudizhu: DoudizhuStats;
   yacht: YachtStats;
   onecard: OneCardStats;
+  yut?: { games: number; wins: number };
 }
 
 export interface UserProfile {
@@ -131,6 +132,7 @@ export interface Spectator {
 export type RoomStatus = 'waiting' | 'playing';
 
 export interface GameRoom {
+  yutTeam?: boolean;
   botSpeed?: BotSpeed;
   id: string;
   code: string;
@@ -206,9 +208,9 @@ export interface OneCardResultPayload {
 }
 
 export const BOT_DELAY_MS: Record<BotSpeed, number> = {
-  fast: 450,
-  normal: 800,
-  slow: 1200,
+  fast: 800,
+  normal: 1200,
+  slow: 1600,
 };
 
 export const GAME_META: Record<
@@ -289,6 +291,18 @@ export const GAME_META: Record<
       '손패가 1장이 되면 원카드! 버튼을 눌러야 하며, 다음 사람이 행동하기 전에 잡히면 벌칙 1장을 받습니다.',
     ],
   },
+  yut: {
+    name: '윷놀이', genre: '말판 경주', playersLabel: '2~4인 · 2:2 팀전', minPlayers: 2, maxPlayers: 4, defaultPlayers: 4,
+    shortDesc: '지름길을 타고 말을 업거나 잡으며, 말 4개를 먼저 완주시키세요.',
+    rules: [
+      '도 1칸, 개 2칸, 걸 3칸, 윷 4칸, 모 5칸, 뒷도는 온 길로 1칸 뒤로 갑니다. 낙은 없습니다.',
+      '윷·모 또는 상대 말 잡기는 던지기 1회를 추가합니다. 남은 결과는 원하는 순서로 사용할 수 있습니다.',
+      '말판에 내 말이 없는 상태에서 첫 결과가 뒷도면 차례가 끝납니다. 잡힌 말은 업힌 말까지 모두 출발 대기로 돌아갑니다.',
+      '모서리와 중앙에서 출발할 때만 지름길을 탑니다. 참먹이에 딱 서면 잡힐 수 있고, 한 칸 더 지나야 완주합니다.',
+      '개인 또는 팀이 말 4개를 모두 완주하면 승리합니다. 팀전은 번갈아 앉은 2명이 말 4개를 공유합니다.',
+    ],
+  },
 };
 
-export const GAME_TYPES = Object.keys(GAME_META) as GameType[];
+export const GAME_TYPES = (Object.keys(GAME_META) as GameType[])
+  .sort((a, b) => GAME_META[a].name.localeCompare(GAME_META[b].name, 'ko'));

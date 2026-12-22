@@ -14,6 +14,7 @@ import {
 } from 'firebase/firestore';
 import { createBotSeat, nowTimeLabel } from '../data/seed';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { maskChatProfanity, prepareChatText } from '../utils/chatFilter';
 import { AvatarStyle, sanitizeAvatarStyle } from '../types/avatar';
 import {
   AvatarId,
@@ -105,6 +106,7 @@ export function hydrateRoomDoc(data: RoomDoc, uid: string): GameRoom {
     code: data.code,
     title: data.title,
     game: data.game,
+    ...(data.yutTeam ? { yutTeam: true } : {}),
     maxPlayers: data.maxPlayers,
     status: data.status,
     hostId: data.hostId,
@@ -143,6 +145,7 @@ export async function hashRoomPassword(roomId: string, password: string): Promis
 }
 
 export async function createRoom(params: {
+  yutTeam?: boolean;
   profile: UserProfile;
   game: GameType;
   title: string;
@@ -154,7 +157,8 @@ export async function createRoom(params: {
 }): Promise<GameRoom> {
   const { profile, game, title, maxPlayers, password, allowSpectators, fillBots, botSpeed } = params;
   const meta = GAME_META[game];
-  const cleanMax = Math.min(meta.maxPlayers, Math.max(meta.minPlayers, Math.round(maxPlayers)));
+  const yutTeam = game === 'yut' && params.yutTeam === true;
+  const cleanMax = yutTeam ? 4 : Math.min(meta.maxPlayers, Math.max(meta.minPlayers, Math.round(maxPlayers)));
   const cleanTitle = title.trim().slice(0, 32) || `${profile.nickname}의 ${meta.name} 방`;
   const roomId = generateRoomId();
   const code = generateRoomCode();
@@ -174,6 +178,7 @@ export async function createRoom(params: {
     code,
     title: cleanTitle,
     game,
+    ...(yutTeam ? { yutTeam: true } : {}),
     maxPlayers: cleanMax,
     status: 'waiting',
     hostId: profile.id,
@@ -352,7 +357,7 @@ export async function leaveRoom(roomId: string, uid: string, nickname?: string):
         senderId: uid,
         senderName: '안내',
         senderAvatar: null,
-        text: `${nickname}님이 방을 나갔습니다.`,
+        text: prepareChatText(`${nickname}님이 방을 나갔습니다.`),
         isSystem: true,
         createdAt: serverTimestamp(),
       } : null;
@@ -703,7 +708,7 @@ function mapMessageSnap(
       senderId: data.isSystem ? 'system' : data.senderId,
       senderName: data.isSystem ? '안내' : data.senderName,
       senderAvatar: data.senderAvatar ?? undefined,
-      text: data.text,
+      text: maskChatProfanity(data.text),
       timestamp: formatMessageTime(data.createdAt),
       isSystem: Boolean(data.isSystem),
       isMe: !data.isSystem && data.senderId === uid,
@@ -747,7 +752,7 @@ export async function sendLobbyMessage(params: {
   senderAvatar: AvatarId;
   text: string;
 }): Promise<void> {
-  const cleanText = params.text.trim().slice(0, 120);
+  const cleanText = prepareChatText(params.text);
   if (!cleanText) return;
   const msgId = generateMessageId();
   try {
@@ -802,7 +807,7 @@ export async function sendRoomMessage(params: {
   text: string;
   isSystem?: boolean;
 }): Promise<void> {
-  const cleanText = params.text.trim().slice(0, 120);
+  const cleanText = prepareChatText(params.text);
   if (!cleanText) return;
   const msgId = generateMessageId();
   const isSystem = Boolean(params.isSystem);

@@ -3,17 +3,19 @@ import { sound } from '../utils/sound';
 
 /**
  * Plays the turn notification chime when turn ownership transitions to the local player.
- * Pass raw turn ownership (excluding pause state) so closing modals/unpausing does not re-trigger.
+ * Pass raw ownership so a turn that arrives while paused can still be heard
+ * once the controls are available. A round key covers solo games.
  */
-export function useTurnAlert(isMyTurn: boolean, paused = false) {
-  const prevTurnRef = useRef<boolean | null>(null);
+export function useTurnAlert(isMyTurn: boolean, paused = false, turnKey: number | string = 0) {
+  const alertedTurn = useRef<number | string | null>(null);
 
   useEffect(() => {
-    const prev = prevTurnRef.current;
-    prevTurnRef.current = isMyTurn;
-    if (paused) return;
-    if (isMyTurn && prev !== true) {
-      sound.play('myTurn');
+    if (!isMyTurn) {
+      alertedTurn.current = null;
+      return;
     }
-  }, [isMyTurn, paused]);
+    if (paused || alertedTurn.current === turnKey) return;
+    alertedTurn.current = turnKey;
+    sound.play('myTurn');
+  }, [isMyTurn, paused, turnKey]);
 }

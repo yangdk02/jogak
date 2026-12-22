@@ -232,6 +232,9 @@ export function LobbyView({
                     </span>
                   </>
                 )}
+                {focusedGame === 'yut' && (
+                  <span>승리 <strong className="text-[#163656]">{profile.stats.yut?.wins ?? 0}회</strong> ({pct(profile.stats.yut?.wins ?? 0, profile.stats.yut?.games ?? 0)})</span>
+                )}
                 {focusedGame === 'onecard' && (
                   <>
                     <span>

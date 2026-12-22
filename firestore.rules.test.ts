@@ -24,6 +24,7 @@ import {
 } from 'firebase/firestore';
 import fs from 'fs';
 import { createInitialGameState } from './src/types/match';
+import { createYutState, moveYut, throwYut } from './src/engines/yut';
 
 const PROJECT_ID = 'jogak-rules-test';
 
@@ -110,6 +111,14 @@ export async function runDirtyDozenSuite() {
     stats: newStats, isPublic: true, updatedAt: serverTimestamp(),
   });
   await assertSucceeds(registerProfile.commit());
+  const doudizhuStart = writeBatch(newcomer);
+  const doudizhu = makeMatch('doudizhu-quick', 'newcomer');
+  doudizhuStart.set(doc(newcomer, 'matches', 'doudizhu-quick'), {
+    ...doudizhu, game: 'doudizhu', maxPlayers: 3, seats: doudizhu.seats.slice(0, 3),
+    gameState: createInitialGameState('doudizhu', 3, { doudizhuRounds: 3 }),
+  });
+  doudizhuStart.update(newAccount, { activeMatchId: 'doudizhu-quick', updatedAt: serverTimestamp() });
+  await assertSucceeds(doudizhuStart.commit());
 
   // Seed valid alice & bob
   await assertSucceeds(setDoc(doc(alice, 'users', 'alice'), makeUser('alice')));
@@ -356,6 +365,13 @@ export async function runDirtyDozenSuite() {
   await assertFails(deleteDoc(roomRefAlice));
 
   // Member room chat succeeds; sender spoofing fails
+  const chat = {
+    senderId: 'bob', senderName: '바다조각', senderAvatar: 'dog', text: '비속어 테스트: 시.발',
+    isSystem: false, createdAt: serverTimestamp(),
+  };
+  await assertFails(setDoc(doc(bob, 'rooms', 'room_mp1', 'messages', 'rm_profanity'), chat));
+  await assertFails(setDoc(doc(bob, 'lobbyMessages', 'lobby_profanity'), { ...chat, channel: 'lobby', text: 'FUCK!' }));
+  await assertSucceeds(setDoc(doc(bob, 'lobbyMessages', 'lobby_clean'), { ...chat, channel: 'lobby', text: '시발점 안내와 ** 표기' }));
   await assertSucceeds(setDoc(doc(bob, 'rooms', 'room_mp1', 'messages', 'rm_1'), {
     senderId: 'bob', senderName: '바다조각', senderAvatar: 'dog', text: '반가워요', isSystem: false, createdAt: serverTimestamp(),
   }));
@@ -550,6 +566,47 @@ export async function runDirtyDozenSuite() {
   await assertFails(deleteDoc(doc(admin, 'leaderboard', 'fixture-alias')));
   await assertFails(deleteDoc(doc(bob, 'leaderboard', 'fixture-dummy')));
   await assertSucceeds(deleteDoc(doc(admin, 'leaderboard', 'fixture-dummy')));
+
+  const yutMatchId = 'yut-turns';
+  const yutState = createYutState(2);
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'matches', yutMatchId), {
+      ...makeMatch(yutMatchId, 'alice'), game: 'yut', maxPlayers: 2,
+      seats: [aliceSeat, bobSeat], participantIds: ['alice', 'bob'], gameState: yutState,
+    });
+  });
+  const afterThrow = throwYut(yutState, 2, 2);
+  const throwUpdate = { gameState: afterThrow, revision: 1, updatedAt: serverTimestamp() };
+  const yutAlice = doc(alice, 'matches', yutMatchId);
+  const yutBob = doc(bob, 'matches', yutMatchId);
+  await assertFails(updateDoc(yutBob, throwUpdate));
+  await assertSucceeds(updateDoc(yutAlice, throwUpdate));
+  await assertFails(updateDoc(yutAlice, { ...throwUpdate, gameState: moveYut(afterThrow, 2, 0, 0) }));
+  const afterMove = moveYut(afterThrow, 2, 0, 0);
+  await assertSucceeds(updateDoc(yutAlice, { gameState: afterMove, revision: 2, updatedAt: serverTimestamp() }));
+  const nextThrow = { gameState: throwYut(afterMove, 2, 1), revision: 3, updatedAt: serverTimestamp() };
+  await assertFails(updateDoc(yutAlice, nextThrow));
+  await assertSucceeds(updateDoc(yutBob, nextThrow));
+
+  const yutFourId = 'yut-four';
+  const yutFour = {
+    ...createYutState(4), remainingThrows: 0, pendingMoves: [1] as const,
+    pieces: Array.from({ length: 16 }, (_, i) => {
+      const node = [1, 2, 7, 12][Math.floor(i / 4)];
+      return { node, prevNode: node - 1, trail: [node - 1, node] };
+    }),
+  };
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'matches', yutFourId), {
+      ...makeMatch(yutFourId, 'alice'), game: 'yut', maxPlayers: 4,
+      seats: [aliceSeat, bobSeat, botSeat, { ...botSeat, id: 'bot-4' }],
+      participantIds: ['alice', 'bob'], gameState: yutFour,
+    });
+  });
+  const afterCapture = moveYut({ ...yutFour, pendingMoves: [...yutFour.pendingMoves] }, 4, 0, 0);
+  await assertSucceeds(updateDoc(doc(alice, 'matches', yutFourId), {
+    gameState: afterCapture, revision: 1, updatedAt: serverTimestamp(),
+  }));
 
   await testEnv.cleanup();
 }

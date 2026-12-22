@@ -8,6 +8,7 @@ export type SoundEffect =
   | 'revolution'
   | 'diceRoll'
   | 'diceLock'
+  | 'yutThrow'
   | 'score'
   | 'yacht'
   | 'win'
@@ -68,6 +69,28 @@ class RetroSoundEngine {
     osc.stop(now + duration + 0.015);
   }
 
+  private woodTap(delay: number, pitch: number, strength: number) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const at = ctx.currentTime + delay;
+    const duration = 0.055;
+    const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * duration), ctx.sampleRate);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    const noise = ctx.createBufferSource();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    noise.buffer = buffer;
+    filter.type = 'bandpass';
+    filter.frequency.value = pitch * 3.2;
+    filter.Q.value = 0.85;
+    gain.gain.setValueAtTime(this.volume * strength, at);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+    noise.connect(filter).connect(gain).connect(ctx.destination);
+    noise.start(at);
+    this.tone(pitch, duration, 'triangle', strength * 0.62, delay, pitch * 0.68);
+  }
+
   play(fx: SoundEffect) {
     switch (fx) {
       case 'click':
@@ -116,6 +139,15 @@ class RetroSoundEngine {
       case 'diceLock':
         this.tone(740, 0.05, 'triangle', 0.1, 0, 880);
         break;
+      case 'yutThrow':
+        this.woodTap(0, 570, 0.12);
+        this.woodTap(0.068, 745, 0.09);
+        this.woodTap(0.48, 380, 0.28);
+        this.woodTap(0.505, 515, 0.23);
+        this.woodTap(0.535, 430, 0.24);
+        this.woodTap(0.564, 600, 0.22);
+        this.woodTap(0.603, 490, 0.08);
+        break;
       case 'score':
         this.tone(587, 0.07, 'square', 0.05, 0);
         this.tone(880, 0.12, 'square', 0.05, 0.06);
@@ -143,11 +175,9 @@ class RetroSoundEngine {
         this.tone(660, 0.09, 'triangle', 0.08, 0.055);
         break;
       case 'myTurn':
-        // Slight offset keeps the cue distinct from the preceding opponent action SFX
-        this.tone(659, 0.11, 'sine', 0.12, 0.14);
-        this.tone(659, 0.07, 'triangle', 0.04, 0.14);
-        this.tone(988, 0.22, 'sine', 0.14, 0.24);
-        this.tone(988, 0.1, 'triangle', 0.045, 0.24);
+        this.tone(740, 0.09, 'triangle', 0.1, 0.04);
+        this.tone(1109, 0.19, 'sine', 0.14, 0.11);
+        this.tone(2218, 0.065, 'sine', 0.025, 0.11);
         break;
     }
   }

@@ -33,7 +33,7 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.matches('^[a-zA-Z0-9_-]{1,128}$');
     }
 
     function isNonNegInt(val, maxVal) {
@@ -46,7 +46,7 @@ service cloud.firestore {
 
     function isValidGame(game) {
       return game is string && game.size() >= 1 && game.size() <= 16
-        && game in ['daifugo', 'doudizhu', 'yacht', 'onecard'];
+        && game in ['daifugo', 'doudizhu', 'yacht', 'onecard', 'yut'];
     }
 
     function isValidBotSpeed(speed) {
@@ -113,11 +113,13 @@ service cloud.firestore {
     function isValidStats(st) {
       return st is map
         && st.keys().hasAll(['daifugo', 'doudizhu', 'yacht'])
-        && st.keys().hasOnly(['daifugo', 'doudizhu', 'yacht', 'onecard'])
+        && st.keys().hasOnly(['daifugo', 'doudizhu', 'yacht', 'onecard', 'yut'])
         && isValidDaifugoStats(st.daifugo)
         && isValidDoudizhuStats(st.doudizhu)
         && isValidYachtStats(st.yacht)
-        && (!st.keys().hasAny(['onecard']) || isValidOneCardStats(st.onecard));
+        && (!st.keys().hasAny(['onecard']) || isValidOneCardStats(st.onecard))
+        && (!st.keys().hasAny(['yut']) || (st.yut.keys().hasOnly(['games', 'wins'])
+          && isNonNegInt(st.yut.games, 1000000) && isNonNegInt(st.yut.wins, st.yut.games)));
     }
 
     function isValidUserAccount(data, userId) {
@@ -374,16 +376,94 @@ service cloud.firestore {
 
     function isValidGameState(game, gs) {
       // Select one validator to stay within Firestore's expression limit.
-      return gs is map && (game == 'yacht' ? isValidYachtState(gs)
+      return gs is map && (game == 'doudizhu' ? isValidDoudizhuState(gs)
+        : game == 'yacht' ? isValidYachtState(gs)
         : game == 'daifugo' ? isValidDaifugoState(gs)
-        : game == 'doudizhu' ? isValidDoudizhuState(gs)
         : game == 'onecard' ? isValidOneCardState(gs)
         : false);
     }
 
+    function isInitialYut(data) {
+      let state = data.gameState;
+      let seats = data.seats.size();
+      return data.maxPlayers >= 2 && data.maxPlayers <= 4 && seats >= 2 && seats <= data.maxPlayers
+        && state.team is bool && (!state.team || seats == 4)
+        && state == {
+          'phase': 'playing', 'turnIndex': 0, 'team': state.team, 'pieces': state.pieces,
+          'remainingThrows': 1, 'pendingMoves': [], 'lastPattern': -1, 'throwCount': 0, 'winnerSide': -1
+        }
+        && state.pieces is list && state.pieces.size() == (state.team ? 8 : seats * 4)
+        && state.pieces.hasOnly([{'node': -1, 'prevNode': -1, 'trail': []}]);
+    }
+
+    function isYutPiece(piece) {
+      let node = piece.node;
+      let previous = piece.prevNode;
+      return piece.trail is list && (node == -1 || node == 99 || isNonNegInt(node, 28))
+        && (previous == -1 || isNonNegInt(previous, 28));
+    }
+
+    function isYutPieceChange(pieces) {
+      // A move can introduce one destination and send captured pieces back to ready.
+      return pieces.size() == 0 || (isYutPiece(pieces[0])
+        && pieces.hasOnly([pieces[0]]));
+    }
+
+    function isYutThrow(prev, next, advance) {
+      let steps = [5, -1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4][next.lastPattern];
+      return prev.remainingThrows > 0 && next.throwCount == prev.throwCount + 1
+        && next.phase == 'playing' && next.pieces == prev.pieces
+        && next.get('lastMove', null) == prev.get('lastMove', null)
+        && (advance ? (steps == -1 && prev.remainingThrows == 1 && next.remainingThrows == 1 && next.pendingMoves == [])
+          : (next.pendingMoves == prev.pendingMoves.concat([steps])
+            && next.remainingThrows == prev.remainingThrows + (steps >= 4 ? 0 : -1)));
+    }
+
+    function isYutMove(prev, next, advance) {
+      let motion = next.lastMove.motion;
+      let resident = motion.get('resident', null);
+      let side = prev.team ? prev.turnIndex % 2 : prev.turnIndex;
+      let offset = side * 4;
+      return prev.pendingMoves.size() > 0 && next.throwCount == prev.throwCount && next.lastPattern == prev.lastPattern
+        && next.lastMove.serial == prev.get('lastMove', {'serial': 0}).serial + 1
+        && isNonNegInt(next.lastMove.captured, 4) && isNonNegInt(next.lastMove.stacked, 4)
+        && motion.side == side && isNonNegInt(motion.count, 4) && motion.count > 0
+        && motion.path is list && motion.path.size() >= 2 && motion.path.size() <= 6
+        && motion.path.hasOnly([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+          17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 99])
+        && (resident == null || (isNonNegInt(resident.side, next.pieces.size() / 4 - 1)
+          && isNonNegInt(resident.count, 4) && resident.count > 0))
+        && isYutPieceChange(next.pieces.removeAll(prev.pieces)
+          .removeAll([{'node': -1, 'prevNode': -1, 'trail': []}]))
+        && (next.phase == 'summary'
+          ? (!advance && next.pendingMoves == [] && next.remainingThrows == 0 && next.winnerSide == side
+            && next.pieces[offset].node == 99 && next.pieces[offset + 1].node == 99
+            && next.pieces[offset + 2].node == 99 && next.pieces[offset + 3].node == 99)
+          : advance ? (next.pendingMoves == [] && next.remainingThrows == 1)
+          : (next.pendingMoves.size() == prev.pendingMoves.size() - 1
+            && next.remainingThrows == prev.remainingThrows + (next.lastMove.captured > 0 ? 1 : 0)));
+    }
+
+    function isValidYutUpdate(before, after) {
+      let prev = before.gameState;
+      let next = after.gameState;
+      let seat = before.seats[prev.turnIndex];
+      let advance = next.turnIndex != prev.turnIndex;
+      return prev.phase == 'playing' && (before.cancelProposal == null || before.cancelProposal.status != 'pending')
+        && request.auth.uid == (seat.isBot ? before.ownerId : seat.id)
+        && isNonNegInt(after.revision, 1000000) && after.revision == before.revision + 1
+        && next.keys().hasOnly(['phase', 'turnIndex', 'team', 'pieces', 'remainingThrows', 'pendingMoves', 'lastPattern', 'throwCount', 'winnerSide', 'lastMove'])
+        && next.team == prev.team && next.pieces is list && next.pieces.size() == prev.pieces.size()
+        && (next.turnIndex == prev.turnIndex || next.turnIndex == (prev.turnIndex + 1) % before.seats.size())
+        && isNonNegInt(next.remainingThrows, 1000000) && isNonNegInt(next.throwCount, 1000000)
+        && next.pendingMoves is list && next.pendingMoves.hasOnly([-1, 1, 2, 3, 4, 5])
+        && (next.phase == 'playing' ? next.winnerSide == -1 : next.phase == 'summary')
+        && (next.throwCount == prev.throwCount ? isYutMove(prev, next, advance)
+          : (isNonNegInt(next.lastPattern, 15) && isYutThrow(prev, next, advance)));
+    }
+
     function isValidControllerId(controllerId) {
-      return controllerId is string && controllerId.size() >= 1 && controllerId.size() <= 64
-        && controllerId.matches('^[a-zA-Z0-9_\\-]+$');
+      return controllerId is string && controllerId.matches('^[a-zA-Z0-9_-]{1,64}$');
     }
 
     function isValidRoomLinkDocs(matchId, data, roomBefore, roomAfter) {
@@ -393,6 +473,8 @@ service cloud.firestore {
         && roomBefore.get('activeMatchId', null) == null
         && roomAfter.status == 'playing'
         && roomAfter.activeMatchId == matchId
+        && (data.game != 'yut' || (roomBefore.game == 'yut' && data.seats == roomBefore.seats
+          && data.gameState.team == roomBefore.get('yutTeam', false)))
         && (data.seats == roomBefore.seats || isValidMatchSeats(data.seats))
         && (
           !data.keys().hasAny(['participantIds'])
@@ -444,10 +526,10 @@ service cloud.firestore {
         )
         && (linked ? (isValidId(data.roomId) && isValidRoomLinkOnCreate(matchId, data))
           : isValidMatchSeats(data.seats))
-        && exists(user)
+        && (data.game != 'yut' || linked || (data.seats[0].id == request.auth.uid && hasNoOtherHumanSeat(data.seats)))
         && get(user).data.get('activeMatchId', null) == null
         && getAfter(user).data.activeMatchId == matchId
-        && isValidGameState(data.game, data.gameState);
+        && (data.game == 'yut' ? isInitialYut(data) : isValidGameState(data.game, data.gameState));
     }
 
     function isValidTerminalPair(status, reason) {
@@ -575,8 +657,11 @@ service cloud.firestore {
             && (
               (before.ownerId == request.auth.uid && changed.hasOnly(['botSpeed', 'updatedAt']) && isValidBotSpeed(after.botSpeed))
               ||
+              (before.game == 'yut' && changed.hasOnly(['gameState', 'revision', 'updatedAt'])
+                && isValidYutUpdate(before, after))
+              ||
               (
-                changed.hasOnly(['gameState', 'revision', 'updatedAt'])
+                before.game != 'yut' && changed.hasOnly(['gameState', 'revision', 'updatedAt'])
                 && isNonNegInt(after.revision, 1000000) && after.revision >= before.revision
                 && (before.game == 'yacht' || before.gameState.phase != 'summary' || before.ownerId == request.auth.uid)
                 && isValidGameState(before.game, after.gameState)
@@ -595,6 +680,7 @@ service cloud.firestore {
                 && isNonNegInt(after.revision, 1000000) && after.revision >= before.revision
                 && isNonNegInt(after.cancelAttempts, 1000000) && after.cancelAttempts == before.cancelAttempts
                 && (!changed.hasAny(['gameState']) || isValidGameState(before.game, after.gameState))
+                && (before.game != 'yut' || (after.status != 'finished' || before.gameState.phase == 'summary'))
                 && (!changed.hasAny(['cancelProposal']) || isValidCancelProposal(after.cancelProposal, before))
                 && (!changed.hasAny(['forfeitedBy']) || (after.status == 'forfeited' && after.forfeitedBy == request.auth.uid))
                 && (after.status != 'forfeited' || before.ownerId == request.auth.uid || (after.keys().hasAny(['forfeitedBy']) && after.forfeitedBy == request.auth.uid))
@@ -614,7 +700,7 @@ service cloud.firestore {
       let data = request.resource.data;
       return data is map
         && data.keys().hasAll(['roomId', 'code', 'title', 'game', 'maxPlayers', 'status', 'hostId', 'botSpeed', 'allowSpectators', 'isPrivate', 'passwordHash', 'seats', 'participantIds', 'spectators', 'spectatorIds', 'activeMatchId', 'isPublic', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['roomId', 'code', 'title', 'game', 'maxPlayers', 'status', 'hostId', 'botSpeed', 'allowSpectators', 'isPrivate', 'passwordHash', 'seats', 'participantIds', 'spectators', 'spectatorIds', 'activeMatchId', 'isPublic', 'createdAt', 'updatedAt', 'lastSeen'])
+        && data.keys().hasOnly(['roomId', 'code', 'title', 'game', 'maxPlayers', 'status', 'hostId', 'botSpeed', 'allowSpectators', 'isPrivate', 'passwordHash', 'seats', 'participantIds', 'spectators', 'spectatorIds', 'activeMatchId', 'isPublic', 'createdAt', 'updatedAt', 'lastSeen', 'yutTeam'])
         && (!data.keys().hasAny(['lastSeen']) ||
           (data.lastSeen is map && data.lastSeen.size() == 1 && data.lastSeen[request.auth.uid] == request.time))
         && data.roomId == roomId
@@ -622,6 +708,8 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 32
         && isValidGame(data.game)
         && data.maxPlayers is int && data.maxPlayers >= 1 && data.maxPlayers <= 6
+        && (data.game != 'yut' || (data.maxPlayers >= 2 && data.maxPlayers <= 4))
+        && (!data.keys().hasAny(['yutTeam']) || (data.game == 'yut' && data.yutTeam == true && data.maxPlayers == 4))
         && data.status == 'waiting'
         && isValidId(data.hostId) && data.hostId == request.auth.uid
         && isValidBotSpeed(data.botSpeed)
@@ -800,6 +888,12 @@ service cloud.firestore {
         && seen.diff(before.get('lastSeen', {})).affectedKeys().hasOnly([uid]);
     }
 
+    function isAllowedChatText(text) {
+      let condensed = text.replace('시발(점|역|지)', '').replace('[^\\p{L}\\p{N}]', '');
+      return !condensed.matches('.*(씨발|시발|씨팔|시팔|쌍년|쌍놈|병신|개새끼|개쌔끼|씹새끼|씹년|ㅅㅂ|ㅆㅂ|ㅂㅅ|ㅈㄹ|지랄|좆|좃|존나|존내|느금마|미친놈|미친년|썅).*')
+        && !text.lower().matches('(?s)(^|.*[^a-z0-9])(fuck(s|ed|er|ing)?|shit(s|ty)?|bitch(es)?|bastard|asshole|motherfucker)($|[^a-z0-9].*)');
+    }
+
     function isValidRoomMessage(data) {
       return data is map
         && data.keys().hasAll(['senderId', 'senderName', 'senderAvatar', 'text', 'isSystem', 'createdAt'])
@@ -809,6 +903,7 @@ service cloud.firestore {
         && data.isSystem is bool
         && (data.isSystem ? data.senderAvatar == null : isValidAvatar(data.senderAvatar))
         && data.text is string && data.text.size() >= 1 && data.text.size() <= 120
+        && isAllowedChatText(data.text)
         && data.createdAt == request.time;
     }
 
@@ -821,6 +916,7 @@ service cloud.firestore {
         && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 20
         && isValidAvatar(data.senderAvatar)
         && data.text is string && data.text.size() >= 1 && data.text.size() <= 120
+        && isAllowedChatText(data.text)
         && data.isSystem == false
         && data.createdAt == request.time;
     }
@@ -950,7 +1046,14 @@ service cloud.firestore {
           && state.winnerIndex is int
           && state.winnerIndex >= 0 && state.winnerIndex < result.seats.size()
           && result.seats[state.winnerIndex].id == userId)
+        || (result.game == 'yut' && yutWinner(state, result.seats, userId))
       );
+    }
+
+    function yutWinner(state, seats, userId) {
+      let side = state.winnerSide;
+      return isNonNegInt(side, seats.size() - 1)
+        && (seats[side].id == userId || (state.team && side <= 1 && seats[side + 2].id == userId));
     }
 
     function hasNewAvatarWin(userId, entry) {

@@ -8,6 +8,10 @@ import { ChatSidebar } from './components/ChatSidebar';
 import { DaifugoGame } from './components/games/DaifugoGame';
 import { DoudizhuGame } from './components/games/DoudizhuGame';
 import { OneCardGame } from './components/games/OneCardGame';
+import { YutGame } from './components/games/YutGame';
+import type { YutAction, YutState } from './engines/yut';
+import { submitYutAction } from './services/yutService';
+import { prepareChatText } from './utils/chatFilter';
 import { YachtGame } from './components/games/YachtGame';
 import { LeaderboardView } from './components/LeaderboardView';
 import { LobbyView } from './components/LobbyView';
@@ -1339,7 +1343,7 @@ export default function App() {
             senderId: profileRef.current.id,
             senderName: profileRef.current.nickname,
             senderAvatar: profileRef.current.avatar,
-            text: clean,
+            text: prepareChatText(clean),
             timestamp: nowTimeLabel(),
             isMe: true,
           },
@@ -1609,6 +1613,7 @@ export default function App() {
       allowSpectators: boolean;
       fillBots: boolean;
       botSpeed: BotSpeed;
+      yutTeam?: boolean;
     }) => {
       if (!uid) return;
       if (activeMatchId) {
@@ -1934,7 +1939,7 @@ export default function App() {
 
   // Stat Recording Callbacks
   const handleCardFinish = useCallback(
-    (finalState: SerializedDaifugoState | SerializedDoudizhuState | SerializedOneCardState) => {
+    (finalState: SerializedDaifugoState | SerializedDoudizhuState | SerializedOneCardState | YutState) => {
       const current = activeMatchRef.current;
       if (!uid || !current) return;
       const finished: MatchDoc = {
@@ -1962,6 +1967,33 @@ export default function App() {
     },
     [uid, finishPersistedMatch]
   );
+
+  const handleYutAction = useCallback(async (action: YutAction, revision: number) => {
+    const match = activeMatchRef.current;
+    if (!uid || !match || match.game !== 'yut' || match.revision !== revision || match.status !== 'playing') return false;
+    try {
+      return await submitYutAction(match.matchId, uid, tabIdRef.current, revision, action);
+    } catch (error) {
+      showMatchActionError(error, '윷놀이 턴을 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+      return false;
+    }
+  }, [uid, showMatchActionError]);
+
+  useEffect(() => {
+    if (!canManageMatch || activeMatch?.game !== 'yut' || activeMatch.status !== 'playing' || activeMatch.gameState.phase !== 'summary') return;
+    const state = activeMatch.gameState as YutState;
+    const seat = activeMatch.seats[state.turnIndex];
+    if (seat?.id === uid || (seat?.isBot && activeMatch.ownerId === uid)) {
+      handleCardFinish(state);
+      return;
+    }
+    if (activeMatch.ownerId === uid) {
+      // Let the human who made the winning move settle first. The host can
+      // finish if that browser closes before its result transaction runs.
+      const timer = window.setTimeout(() => handleCardFinish(state), 2500);
+      return () => window.clearTimeout(timer);
+    }
+  }, [uid, canManageMatch, activeMatch, handleCardFinish]);
 
   const handleYachtFinish = useCallback(
     (res: YachtResultPayload | null, finalState?: SerializedYachtState) => {
@@ -2277,6 +2309,9 @@ export default function App() {
         },
       });
       detail = `배수 ×${mult} · 레이팅 ${delta}`;
+    } else if (current.game === 'yut') {
+      deriveStats = (prev) => ({ ...prev, yut: { games: (prev.yut?.games ?? 0) + 1, wins: prev.yut?.wins ?? 0 } });
+      detail = `${current.seats.length}인 경기 기권`;
     } else if (current.game === 'onecard') {
       deriveStats = (prev) => {
         const oc = prev.onecard ?? { games: 0, wins: 0, bankrupted: 0, oneCardCalls: 0 };
@@ -2567,7 +2602,7 @@ export default function App() {
 
             <div className="relative z-10 flex items-center gap-2.5">
               <MonaEmoji symbol="✨" className="text-[24px] hidden sm:inline-flex" />
-              <span className="font-pixel-display text-xl sm:text-[28px] leading-none tracking-widest px-title-outline whitespace-nowrap">
+              <span className="font-pixel-display text-xl sm:text-2xl leading-none tracking-widest px-title-outline whitespace-nowrap">
                 조각
               </span>
               <MonaEmoji symbol="✨" className="text-[24px] hidden sm:inline-flex" />
@@ -3030,6 +3065,12 @@ export default function App() {
                             }))
                           }
                         />
+                      ) : renderedPersistedMatch.game === 'yut' ? (
+                        <YutGame key={renderedPersistedMatch.matchId}
+                          state={renderedPersistedMatch.gameState as YutState} revision={renderedPersistedMatch.revision}
+                          seats={renderedPersistedSeats} canAct={canManageMatch} canRunBots={isOwnerControlling}
+                          botSpeed={renderedPersistedMatch.botSpeed} theme={settings.theme} paused={gamePaused}
+                          onAction={handleYutAction} onBackToWaiting={handleBackToWaiting} />
                       ) : (
                         <YachtGame
                           key={renderedPersistedMatch.matchId}
@@ -3135,6 +3176,10 @@ export default function App() {
                             onBackToWaiting={handleBackToWaiting}
                             onToggleHighlight={() => undefined}
                           />
+                        ) : spectatedMatch.game === 'yut' ? (
+                          <YutGame key={spectatedMatch.matchId} state={spectatedMatch.gameState as YutState}
+                            revision={spectatedMatch.revision} seats={hydrateSeats(spectatedMatch.seats, uid ?? '')}
+                            theme={settings.theme} onBackToWaiting={handleBackToWaiting} />
                         ) : (
                           <YachtGame
                             key={`spec-${spectatedMatch.matchId}`}

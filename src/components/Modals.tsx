@@ -127,6 +127,7 @@ export function CreateRoomModal({
     allowSpectators: boolean;
     fillBots: boolean;
     botSpeed: BotSpeed;
+    yutTeam?: boolean;
   }) => void;
 }) {
   const [game, setGame] = useState<GameType>(initialGame);
@@ -136,10 +137,12 @@ export function CreateRoomModal({
   const [allowSpectators, setAllowSpectators] = useState(true);
   const [fillBots, setFillBots] = useState(false);
   const [botSpeed, setBotSpeed] = useState<BotSpeed>('normal');
+  const [yutTeam, setYutTeam] = useState(false);
 
   const handleGameChange = (next: GameType) => {
     sound.play('click');
     setGame(next);
+    setYutTeam(false);
     setMaxPlayers(GAME_META[next].defaultPlayers);
     setTitle(`${defaultNickname}의 ${GAME_META[next].name} 방`);
   };
@@ -161,6 +164,7 @@ export function CreateRoomModal({
       allowSpectators,
       fillBots,
       botSpeed,
+      ...(game === 'yut' && yutTeam ? { yutTeam: true } : {}),
     });
   };
 
@@ -202,6 +206,16 @@ export function CreateRoomModal({
           />
         </div>
 
+        {game === 'yut' && (
+          <div>
+            <label htmlFor="room-yut-mode" className="mb-1.5 block font-bold text-[#204264]">경기 방식</label>
+            <select id="room-yut-mode" className="px-input px-select h-9 w-full" value={yutTeam ? 'team' : 'solo'}
+              onChange={(e) => { setYutTeam(e.target.value === 'team'); if (e.target.value === 'team') setMaxPlayers(4); }}>
+              <option value="solo">개인전</option>
+              <option value="team">2:2 팀전</option>
+            </select>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor="room-max" className="block font-bold text-[#204264] mb-1.5">
@@ -212,7 +226,7 @@ export function CreateRoomModal({
               value={maxPlayers}
               onChange={(e) => setMaxPlayers(Number(e.target.value))}
               className="px-input px-select w-full h-9 text-xs tabular-nums"
-              disabled={playerOptions.length === 1}
+              disabled={playerOptions.length === 1 || yutTeam}
             >
               {playerOptions.map((n) => (
                 <option key={n} value={n}>
@@ -448,7 +462,7 @@ export function ProfileModal({
             <div className="flex items-center gap-2 min-w-0">
               <OverflowText as="p" className="font-bold text-[#153452]">{accountEmail}</OverflowText>
               {isAdmin && (
-                <span className="px-1.5 py-0.5 text-[11px] font-bold bg-[#FEF3C7] text-[#92400E] border border-[#D97706] whitespace-nowrap shrink-0">
+                <span className="px-1.5 py-0.5 text-xs font-bold bg-[#FEF3C7] text-[#92400E] border border-[#D97706] whitespace-nowrap shrink-0">
                   관리자
                 </span>
               )}

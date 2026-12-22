@@ -195,7 +195,7 @@ export function YachtGame({
 
   const isMyRawTurn = state.phase === 'playing' && myIndex >= 0 && state.turnIndex === myIndex;
   const isMyTurn = !paused && isMyRawTurn;
-  useTurnAlert(players.length > 1 && isMyRawTurn, paused);
+  useTurnAlert(isMyRawTurn, paused, state.round);
   const canSelectDice = isMyTurn && state.hasRolled && state.rollsLeft > 0 && !rolling;
   const selectedCount = state.selectedToRoll.filter(Boolean).length;
 
