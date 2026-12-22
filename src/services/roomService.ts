@@ -107,6 +107,12 @@ export function hydrateRoomDoc(data: RoomDoc, uid: string): GameRoom {
     title: data.title,
     game: data.game,
     ...(data.yutTeam ? { yutTeam: true } : {}),
+    ...(data.game === 'blindauction'
+      ? {
+          startingDice: data.startingDice === 5 ? 5 : 4,
+          useActionCards: data.useActionCards !== false,
+        }
+      : {}),
     maxPlayers: data.maxPlayers,
     status: data.status,
     hostId: data.hostId,
@@ -146,6 +152,8 @@ export async function hashRoomPassword(roomId: string, password: string): Promis
 
 export async function createRoom(params: {
   yutTeam?: boolean;
+  startingDice?: 4 | 5;
+  useActionCards?: boolean;
   profile: UserProfile;
   game: GameType;
   title: string;
@@ -158,6 +166,8 @@ export async function createRoom(params: {
   const { profile, game, title, maxPlayers, password, allowSpectators, fillBots, botSpeed } = params;
   const meta = GAME_META[game];
   const yutTeam = game === 'yut' && params.yutTeam === true;
+  const startingDice: 4 | 5 = params.startingDice === 5 ? 5 : 4;
+  const useActionCards = params.useActionCards !== false;
   const cleanMax = yutTeam ? 4 : Math.min(meta.maxPlayers, Math.max(meta.minPlayers, Math.round(maxPlayers)));
   const cleanTitle = title.trim().slice(0, 32) || `${profile.nickname}의 ${meta.name} 방`;
   const roomId = generateRoomId();
@@ -179,6 +189,7 @@ export async function createRoom(params: {
     title: cleanTitle,
     game,
     ...(yutTeam ? { yutTeam: true } : {}),
+    ...(game === 'blindauction' ? { startingDice, useActionCards } : {}),
     maxPlayers: cleanMax,
     status: 'waiting',
     hostId: profile.id,

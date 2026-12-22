@@ -37,7 +37,9 @@ export function HandRankingsPanel({
               ? `${GAME_META.doudizhu.name} 족보 (9종)`
               : game === 'onecard'
                 ? '원카드 규칙 · 상성'
-                : '요트 족보'}
+                : game === 'blindauction'
+                  ? '블라인드 옥션 규칙 · 등급'
+                  : '요트 족보'}
         </strong>
         <button type="button" onClick={onClose} className="px-btn h-6 px-2 text-xs font-bold">
           닫기
@@ -112,6 +114,21 @@ export function HandRankingsPanel({
           <p className="text-xs text-[#446A8F]">
             조커 공격을 먹은 직후 차례는 문양·숫자 제한 없이 아무 카드나 낼 수 있습니다.
           </p>
+        </div>
+      )}
+
+      {game === 'blindauction' && (
+        <div className="space-y-1.5 leading-relaxed text-[#2A4D70]">
+          <p>
+            <strong className="text-[#1D5B96]">유물 등급:</strong>{' '}
+            도자기(1) &lt; 고서(2) &lt; 황금상(3) &lt; 다이아(4) &lt; 감정서(5·조커) · 위작(6·제외)
+          </p>
+          <ul className="grid sm:grid-cols-2 gap-x-4 gap-y-1">
+            <li><strong>일반 호가:</strong> 해당 유물 + 감정서(조커) 합산 (조명 차단 시 제외)</li>
+            <li><strong>단독 감정서:</strong> 감정서 눈금만 카운트</li>
+            <li><strong className="text-[#B91C1C]">위작 패널티:</strong> 패배자 가방에 위작 2개↑면 주사위 2개 차감</li>
+            <li><strong className="text-[#1D5B96]">일색 복구:</strong> 공개 시 3개↑ 모두 같은 일반 유물이면 +1개 복구</li>
+          </ul>
         </div>
       )}
     </div>

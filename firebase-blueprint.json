@@ -78,7 +78,7 @@
         },
         "game": {
           "type": "string",
-          "enum": ["daifugo", "doudizhu", "yacht", "onecard"],
+          "enum": ["daifugo", "doudizhu", "yacht", "onecard", "yut", "eggboom", "blindauction"],
           "description": "Game type."
         },
         "result": {
@@ -145,7 +145,7 @@
         },
         "game": {
           "type": "string",
-          "enum": ["daifugo", "doudizhu", "yacht", "onecard"],
+          "enum": ["daifugo", "doudizhu", "yacht", "onecard", "yut", "eggboom", "blindauction"],
           "description": "Game type."
         },
         "maxPlayers": {
@@ -308,7 +308,7 @@
         },
         "game": {
           "type": "string",
-          "enum": ["daifugo", "doudizhu", "yacht", "onecard"],
+          "enum": ["daifugo", "doudizhu", "yacht", "onecard", "yut", "eggboom", "blindauction"],
           "description": "Selected board game type."
         },
         "maxPlayers": {

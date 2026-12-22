@@ -56,6 +56,11 @@ export function WaitingRoomView({
               <span aria-hidden="true">·</span>
               <span>{meta.name}</span>
               {room.yutTeam && <span>· 2:2 팀전</span>}
+              {room.game === 'blindauction' && (
+                <span>
+                  · 주사위 {room.startingDice === 5 ? 5 : 4}개 · 도구 {room.useActionCards === false ? '미사용' : '사용'}
+                </span>
+              )}
               <span aria-hidden="true">·</span>
               <span>{room.seats.length}/{room.maxPlayers}명</span>
               {isPrivate && (

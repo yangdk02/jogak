@@ -129,6 +129,12 @@ export function sanitizeStats(raw?: Partial<PlayerStats> | null): PlayerStats {
       games: clampInt(raw.eggboom.games, 0, 1000000),
       wins: clampInt(raw.eggboom.wins, 0, raw.eggboom.games),
     } } : {}),
+    ...(raw?.blindauction ? { blindauction: {
+      games: clampInt(raw.blindauction.games, 0, 1000000),
+      wins: clampInt(raw.blindauction.wins, 0, clampInt(raw.blindauction.games, 0, 1000000)),
+      successfulCalls: clampInt(raw.blindauction.successfulCalls, 0, 1000000),
+      bluffSurvivals: clampInt(raw.blindauction.bluffSurvivals, 0, 1000000),
+    } } : {}),
   };
 }
 
@@ -337,6 +343,8 @@ export async function startMatchTransaction(params: {
       let finalMax = cleanMax;
       let finalBotSpeed = normalizeBotSpeed(params.botSpeed, 'normal');
       let yutTeam = options?.yutTeam === true;
+      let startingDice: 4 | 5 = options?.startingDice === 5 ? 5 : 4;
+      let useActionCards = options?.useActionCards !== false;
 
       if (roomRef) {
         if (!roomSnap || !roomSnap.exists()) {
@@ -354,6 +362,8 @@ export async function startMatchTransaction(params: {
         );
         finalGame = roomData.game;
         yutTeam = roomData.yutTeam === true;
+        startingDice = roomData.startingDice === 5 ? 5 : 4;
+        useActionCards = roomData.useActionCards !== false;
         finalCode = (roomData.code ?? '').trim().slice(0, 12) || cleanCode;
         finalTitle = (roomData.title ?? '').trim().slice(0, 40) || cleanTitle;
         finalMax = clampInt(roomData.maxPlayers, 1, 6);
@@ -371,6 +381,9 @@ export async function startMatchTransaction(params: {
         new Set(finalSeats.filter((s) => !s.isBot).map((s) => s.id))
       );
       if (finalGame === 'eggboom' && finalSeats.length !== 4) return { error: 'not_enough_players' };
+      if (finalGame === 'blindauction' && (finalSeats.length < 2 || finalSeats.length > 5)) {
+        return { error: 'not_enough_players' };
+      }
       if (!participantIds.includes(uid)) {
         participantIds.unshift(uid);
       }
@@ -391,7 +404,11 @@ export async function startMatchTransaction(params: {
       const gameState =
         !roomRef && initialGameState
           ? initialGameState
-          : createInitialGameState(finalGame, finalSeats.length, { ...cleanOptions, yutTeam });
+          : createInitialGameState(finalGame, finalSeats.length, {
+              ...cleanOptions,
+              yutTeam,
+              ...(finalGame === 'blindauction' ? { startingDice, useActionCards } : {}),
+            });
 
       const cleanControllerId = /^[a-zA-Z0-9_-]{1,64}$/.test(controllerId)
         ? controllerId

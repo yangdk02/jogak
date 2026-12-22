@@ -690,7 +690,81 @@ export function YutBanner({ className = 'w-full h-36' }: { className?: string })
   );
 }
 
+export function BlindAuctionBanner({ className = 'w-full h-36' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 180 104" shapeRendering="crispEdges" className={className} aria-hidden="true">
+      {/* Unified sky background */}
+      <rect width="180" height="104" fill="#A6D1F6" />
+      <rect y="0" width="180" height="24" fill="#94C5F1" />
+      <rect y="78" width="180" height="26" fill="#77A9D7" />
+      <rect y="78" width="180" height="2" fill="#46729D" />
+
+      {/* Appraiser silhouettes behind shelf */}
+      <rect x="26" y="54" width="14" height="12" fill="#3B6994" />
+      <rect x="22" y="48" width="22" height="6" fill="#23476C" />
+      <rect x="26" y="44" width="14" height="4" fill="#23476C" />
+      <rect x="20" y="66" width="26" height="12" fill="#294D73" />
+
+      <rect x="140" y="54" width="14" height="12" fill="#3B6994" />
+      <rect x="136" y="48" width="22" height="6" fill="#23476C" />
+      <rect x="140" y="44" width="14" height="4" fill="#23476C" />
+      <rect x="134" y="66" width="26" height="12" fill="#294D73" />
+
+      {/* Left popped die: Diamond */}
+      <rect x="50" y="18" width="28" height="28" fill="#23476C" />
+      <rect x="52" y="20" width="24" height="24" fill="#FFFFFF" />
+      <rect x="60" y="25" width="8" height="3" fill="#0284C7" />
+      <rect x="57" y="28" width="14" height="4" fill="#38BDF8" />
+      <rect x="59" y="32" width="10" height="3" fill="#0EA5E9" />
+      <rect x="61" y="35" width="6" height="3" fill="#0284C7" />
+      <rect x="63" y="38" width="2" height="2" fill="#0369A1" />
+      <rect x="60" y="28" width="4" height="2" fill="#E0F2FE" />
+
+      {/* Right popped die: Certificate (Joker) */}
+      <rect x="102" y="14" width="28" height="28" fill="#23476C" />
+      <rect x="104" y="16" width="24" height="24" fill="#EDE9FE" />
+      <rect x="114" y="20" width="4" height="4" fill="#7C3AED" />
+      <rect x="109" y="24" width="14" height="4" fill="#8B5CF6" />
+      <rect x="111" y="28" width="10" height="4" fill="#7C3AED" />
+      <rect x="109" y="32" width="5" height="4" fill="#5B21B6" />
+      <rect x="118" y="32" width="5" height="4" fill="#5B21B6" />
+      <rect x="114" y="25" width="4" height="4" fill="#FEF08A" />
+
+      {/* Center leather dice cup */}
+      <rect x="68" y="42" width="44" height="34" fill="#23476C" />
+      <rect x="64" y="38" width="52" height="8" fill="#23476C" />
+      <rect x="66" y="40" width="48" height="4" fill="#8B5CF6" />
+      <rect x="70" y="44" width="40" height="30" fill="#7C3AED" />
+      <rect x="72" y="46" width="6" height="26" fill="#A78BFA" />
+      <rect x="70" y="56" width="40" height="6" fill="#F59E0B" />
+      <rect x="86" y="55" width="8" height="8" fill="#FEF08A" />
+      <rect x="88" y="57" width="4" height="4" fill="#B45309" />
+
+      {/* Magnifying glass overlapping right side */}
+      <rect x="92" y="38" width="28" height="28" fill="#23476C" />
+      <rect x="96" y="42" width="20" height="20" fill="#E0F2FE" />
+      <rect x="98" y="44" width="6" height="4" fill="#FFFFFF" />
+      <rect x="98" y="48" width="3" height="4" fill="#FFFFFF" />
+      <rect x="114" y="62" width="8" height="8" fill="#23476C" />
+      <rect x="118" y="66" width="10" height="10" fill="#23476C" />
+      <rect x="116" y="64" width="4" height="4" fill="#D97706" />
+      <rect x="120" y="68" width="6" height="6" fill="#F59E0B" />
+
+      {/* Sparkles */}
+      <rect x="44" y="14" width="3" height="3" fill="#FEF08A" />
+      <rect x="136" y="16" width="3" height="3" fill="#FFFFFF" />
+      <rect x="89" y="10" width="2" height="6" fill="#FEF08A" />
+      <rect x="87" y="12" width="6" height="2" fill="#FEF08A" />
+
+      {/* Foreground shelf edge */}
+      <rect x="0" y="80" width="180" height="4" fill="#294D73" />
+      <rect x="0" y="84" width="180" height="4" fill="#46729D" />
+    </svg>
+  );
+}
+
 export function GameBanner({ game, className }: { game: GameType; className?: string }) {
+  if (game === 'blindauction') return <BlindAuctionBanner className={className} />;
   if (game === 'eggboom') return <EggBoomBanner className={className} />;
   if (game === 'onecard') return <OneCardBanner className={className} />;
   if (game === 'yut') return <YutBanner className={className} />;
@@ -780,6 +854,7 @@ export function PixelIcon({
 }
 
 export function GameIcon({ game, className }: { game: GameType; className?: string }) {
+  if (game === 'blindauction') return <PixelIcon name="dice" className={className} />;
   if (game === 'eggboom') return <PixelIcon name="cards" className={className} />;
   if (game === 'yut') return <span aria-hidden="true" className={`inline-flex items-center justify-center gap-[10%] ${className ?? ''}`}>
     <span className="h-[75%] w-1/4 rotate-[-18deg] border border-[#70472d] bg-[#f3d18a]" />

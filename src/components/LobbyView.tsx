@@ -238,6 +238,21 @@ export function LobbyView({
                 {focusedGame === 'eggboom' && (
                   <span>승리 <strong>{profile.stats.eggboom?.wins ?? 0}회</strong> ({pct(profile.stats.eggboom?.wins ?? 0, profile.stats.eggboom?.games ?? 0)})</span>
                 )}
+                {focusedGame === 'blindauction' && (
+                  <>
+                    <span>
+                      우승 <strong className="text-[#163656]">{profile.stats.blindauction?.wins ?? 0}회</strong> ({pct(profile.stats.blindauction?.wins ?? 0, profile.stats.blindauction?.games ?? 0)})
+                    </span>
+                    <span aria-hidden="true" className="text-[#8AB2D8]">·</span>
+                    <span>
+                      감정 적발 <strong className="text-[#163656]">{profile.stats.blindauction?.successfulCalls ?? 0}회</strong>
+                    </span>
+                    <span aria-hidden="true" className="text-[#8AB2D8]">·</span>
+                    <span>
+                      블러프 방어 <strong className="text-[#163656]">{profile.stats.blindauction?.bluffSurvivals ?? 0}회</strong>
+                    </span>
+                  </>
+                )}
                 {focusedGame === 'onecard' && (
                   <>
                     <span>

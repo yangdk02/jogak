@@ -1,6 +1,6 @@
 import type { AvatarStyle } from './avatar';
 
-export type GameType = 'daifugo' | 'doudizhu' | 'yacht' | 'onecard' | 'yut' | 'eggboom';
+export type GameType = 'daifugo' | 'doudizhu' | 'yacht' | 'onecard' | 'yut' | 'eggboom' | 'blindauction';
 
 export type MainTab = 'lobby' | 'games' | 'ranking';
 
@@ -53,6 +53,13 @@ export interface OneCardStats {
   oneCardCalls: number;
 }
 
+export interface BlindAuctionStats {
+  games: number;
+  wins: number;
+  successfulCalls: number;
+  bluffSurvivals: number;
+}
+
 export interface PlayerStats {
   daifugo: DaifugoStats;
   doudizhu: DoudizhuStats;
@@ -60,6 +67,7 @@ export interface PlayerStats {
   onecard: OneCardStats;
   yut?: { games: number; wins: number };
   eggboom?: { games: number; wins: number };
+  blindauction?: BlindAuctionStats;
 }
 
 export interface UserProfile {
@@ -134,6 +142,8 @@ export type RoomStatus = 'waiting' | 'playing';
 
 export interface GameRoom {
   yutTeam?: boolean;
+  startingDice?: 4 | 5;
+  useActionCards?: boolean;
   botSpeed?: BotSpeed;
   id: string;
   code: string;
@@ -313,6 +323,21 @@ export const GAME_META: Record<
       '말판에 내 말이 없는 상태에서 첫 결과가 뒷도면 차례가 끝납니다. 잡힌 말은 업힌 말까지 모두 출발 대기로 돌아갑니다.',
       '모서리와 중앙에서 출발할 때만 지름길을 탑니다. 참먹이에 딱 서면 잡힐 수 있고, 한 칸 더 지나야 완주합니다.',
       '개인 또는 팀이 말 4개를 모두 완주하면 승리합니다. 팀전은 번갈아 앉은 2명이 말 4개를 공유합니다.',
+    ],
+  },
+  blindauction: {
+    name: '블라인드 옥션',
+    genre: '주사위 블러핑 & 심리전',
+    playersLabel: '2~5인',
+    minPlayers: 2,
+    maxPlayers: 5,
+    defaultPlayers: 4,
+    shortDesc: '가방 속 진품 주사위 개수를 부풀려 호가를 올리고, 의심될 땐 감정을 요청해 위작을 적발하는 심리전 주사위 게임',
+    rules: [
+      '등급 순서는 도자기 < 고서 < 황금상 < 다이아 < 감정서(조커)이며, 위작은 카운트에서 제외됩니다.',
+      '직전 호가보다 수량을 올리거나 같은 수량에서 상위 등급을 부르며, 첫 호가 이후부터 감정 요청(콜)이 가능합니다.',
+      '일반 유물 호가는 감정서(조커)를 합산하고 단독 감정서 호가는 감정서만 셉니다. 패배자 가방에 위작이 2개 이상이면 주사위를 2개 잃습니다.',
+      '공개 시 3개 이상이 모두 같은 일반 유물이면 1개를 복구합니다. 감정 도구 카드는 라운드당 1회 쓸 수 있으며 최후의 1인이 승리합니다.',
     ],
   },
 };

@@ -46,7 +46,7 @@ service cloud.firestore {
 
     function isValidGame(game) {
       return game is string && game.size() >= 1 && game.size() <= 16
-        && game in ['daifugo', 'doudizhu', 'yacht', 'onecard', 'yut', 'eggboom'];
+        && game in ['daifugo', 'doudizhu', 'yacht', 'onecard', 'yut', 'eggboom', 'blindauction'];
     }
 
     function isValidBotSpeed(speed) {
@@ -113,7 +113,7 @@ service cloud.firestore {
     function isValidStats(st) {
       return st is map
         && st.keys().hasAll(['daifugo', 'doudizhu', 'yacht'])
-        && st.keys().hasOnly(['daifugo', 'doudizhu', 'yacht', 'onecard', 'yut', 'eggboom'])
+        && st.keys().hasOnly(['daifugo', 'doudizhu', 'yacht', 'onecard', 'yut', 'eggboom', 'blindauction'])
         && isValidDaifugoStats(st.daifugo)
         && isValidDoudizhuStats(st.doudizhu)
         && isValidYachtStats(st.yacht)
@@ -121,7 +121,16 @@ service cloud.firestore {
         && (!st.keys().hasAny(['yut']) || (st.yut.keys().hasOnly(['games', 'wins'])
           && isNonNegInt(st.yut.games, 1000000) && isNonNegInt(st.yut.wins, st.yut.games)))
         && (!st.keys().hasAny(['eggboom']) || (st.eggboom.keys().hasOnly(['games', 'wins'])
-          && isNonNegInt(st.eggboom.games, 1000000) && isNonNegInt(st.eggboom.wins, st.eggboom.games)));
+          && isNonNegInt(st.eggboom.games, 1000000) && isNonNegInt(st.eggboom.wins, st.eggboom.games)))
+        && (!st.keys().hasAny(['blindauction']) || (
+          st.blindauction is map
+          && st.blindauction.keys().hasAll(['games', 'wins', 'successfulCalls', 'bluffSurvivals'])
+          && st.blindauction.keys().hasOnly(['games', 'wins', 'successfulCalls', 'bluffSurvivals'])
+          && isNonNegInt(st.blindauction.games, 1000000)
+          && isNonNegInt(st.blindauction.wins, st.blindauction.games)
+          && isNonNegInt(st.blindauction.successfulCalls, 1000000)
+          && isNonNegInt(st.blindauction.bluffSurvivals, 1000000)
+        ));
     }
 
     function isValidUserAccount(data, userId) {
@@ -526,6 +535,96 @@ service cloud.firestore {
           : phase in ['give','return'] && phase == action.type && action.cards is list && action.cards.size() == 1);
     }
 
+    function isBlindAuctionSeat(data, uid) {
+      return (data.seats.size() > 0 && data.seats[0].id == uid)
+        || (data.seats.size() > 1 && data.seats[1].id == uid)
+        || (data.seats.size() > 2 && data.seats[2].id == uid)
+        || (data.seats.size() > 3 && data.seats[3].id == uid)
+        || (data.seats.size() > 4 && data.seats[4].id == uid);
+    }
+
+    function isValidBlindAuctionState(state, seatCount) {
+      return state is map
+        && state.keys().hasAll([
+          'phase', 'round', 'startingDice', 'useActionCards', 'diceCounts', 'toolCounts',
+          'turnIndex', 'currentBid', 'noJokerActive', 'lockBidActive', 'lockBidBy',
+          'toolUsedThisRound', 'lastToolNotice', 'revealedHands', 'lastRevealResult',
+          'winnerIndex', 'callSuccesses', 'bluffSurvivals', 'rollSeq'
+        ])
+        && state.keys().hasOnly([
+          'phase', 'round', 'startingDice', 'useActionCards', 'diceCounts', 'toolCounts',
+          'turnIndex', 'currentBid', 'noJokerActive', 'lockBidActive', 'lockBidBy',
+          'toolUsedThisRound', 'lastToolNotice', 'revealedHands', 'lastRevealResult',
+          'winnerIndex', 'callSuccesses', 'bluffSurvivals', 'rollSeq'
+        ])
+        && state.phase in ['rolling', 'bidding', 'revealing', 'roundEnd', 'summary']
+        && state.round is int && state.round >= 1 && state.round <= 1000
+        && state.startingDice in [4, 5]
+        && state.useActionCards is bool
+        && state.diceCounts is list && state.diceCounts.size() == seatCount
+        && state.toolCounts is list && state.toolCounts.size() == seatCount
+        && state.callSuccesses is list && state.callSuccesses.size() == seatCount
+        && state.bluffSurvivals is list && state.bluffSurvivals.size() == seatCount
+        && isNonNegInt(state.turnIndex, seatCount - 1)
+        && state.noJokerActive is bool
+        && state.lockBidActive is bool
+        && (state.lockBidBy == null || isNonNegInt(state.lockBidBy, seatCount - 1))
+        && state.toolUsedThisRound is bool
+        && (state.lastToolNotice == null || (state.lastToolNotice is string && state.lastToolNotice.size() <= 48))
+        && (state.currentBid == null || (
+          state.currentBid is map
+          && state.currentBid.keys().hasAll(['seatIndex', 'item', 'count'])
+          && state.currentBid.keys().hasOnly(['seatIndex', 'item', 'count'])
+          && isNonNegInt(state.currentBid.seatIndex, seatCount - 1)
+          && state.currentBid.item in [1, 2, 3, 4, 5]
+          && state.currentBid.count is int && state.currentBid.count >= 1 && state.currentBid.count <= 25
+        ))
+        && (state.revealedHands == null || state.revealedHands is map)
+        && (state.lastRevealResult == null || state.lastRevealResult is map)
+        && (state.winnerIndex == null || isNonNegInt(state.winnerIndex, seatCount - 1))
+        && isNonNegInt(state.rollSeq, 100000);
+    }
+
+    function isInitialBlindAuction(data) {
+      let s = data.gameState;
+      let n = data.seats.size();
+      let d = s.startingDice;
+      let t = s.useActionCards ? 2 : 0;
+      return data.maxPlayers >= 2 && data.maxPlayers <= 5 && n >= 2 && n <= data.maxPlayers
+        && d in [4, 5] && s.useActionCards is bool
+        && s.diceCounts is list && s.diceCounts.size() == n && s.diceCounts.hasOnly([d])
+        && s.toolCounts is list && s.toolCounts.size() == n && s.toolCounts.hasOnly([t])
+        && s.callSuccesses is list && s.callSuccesses.size() == n && s.callSuccesses.hasOnly([0])
+        && s.bluffSurvivals is list && s.bluffSurvivals.size() == n && s.bluffSurvivals.hasOnly([0])
+        && s == {
+          'phase': 'rolling', 'round': 1, 'startingDice': d, 'useActionCards': s.useActionCards,
+          'diceCounts': s.diceCounts, 'toolCounts': s.toolCounts, 'turnIndex': 0,
+          'currentBid': null, 'noJokerActive': false, 'lockBidActive': false, 'lockBidBy': null,
+          'toolUsedThisRound': false, 'lastToolNotice': null, 'revealedHands': null,
+          'lastRevealResult': null, 'winnerIndex': null,
+          'callSuccesses': s.callSuccesses, 'bluffSurvivals': s.bluffSurvivals, 'rollSeq': 0
+        };
+    }
+
+    function isBlindAuctionTurnRequest(matchId, playerId) {
+      let game = get(/databases/$(database)/documents/matches/$(matchId)).data;
+      let data = incoming();
+      let seat = game.seats[game.gameState.turnIndex];
+      return game.game == 'blindauction' && game.status == 'playing'
+        && (game.cancelProposal == null || game.cancelProposal.status != 'pending')
+        && request.auth.uid == playerId && seat.id == playerId && seat.isBot == false
+        && game.gameState.phase == 'bidding'
+        && data.keys().hasAll(['action', 'bidItem', 'bidCount', 'toolId', 'targetSeatId', 'dieIndex', 'revision'])
+        && data.keys().hasOnly(['action', 'bidItem', 'bidCount', 'toolId', 'targetSeatId', 'dieIndex', 'revision'])
+        && data.revision == game.revision
+        && data.action in ['bid', 'call', 'useTool']
+        && (data.bidItem == null || data.bidItem in [1, 2, 3, 4, 5])
+        && (data.bidCount == null || (data.bidCount is int && data.bidCount >= 1 && data.bidCount <= 25))
+        && (data.toolId == null || data.toolId in ['peek', 'reroll', 'noJoker', 'lockBid'])
+        && (data.targetSeatId == null || isValidId(data.targetSeatId))
+        && (data.dieIndex == null || isNonNegInt(data.dieIndex, 4));
+    }
+
     function isValidRoomLinkDocs(matchId, data, roomBefore, roomAfter) {
       let ids = data.get('participantIds', []);
       return roomBefore.hostId == request.auth.uid
@@ -536,6 +635,9 @@ service cloud.firestore {
         && (data.game != 'yut' || (roomBefore.game == 'yut' && data.seats == roomBefore.seats
           && data.gameState.team == roomBefore.get('yutTeam', false)))
         && (data.game != 'eggboom' || (roomBefore.game == 'eggboom' && data.seats == roomBefore.seats))
+        && (data.game != 'blindauction' || (roomBefore.game == 'blindauction' && data.seats == roomBefore.seats
+          && data.gameState.startingDice == roomBefore.get('startingDice', 4)
+          && data.gameState.useActionCards == roomBefore.get('useActionCards', true)))
         && (data.seats == roomBefore.seats || isValidMatchSeats(data.seats))
         && (
           !data.keys().hasAny(['participantIds'])
@@ -589,9 +691,11 @@ service cloud.firestore {
           : isValidMatchSeats(data.seats))
         && (data.game != 'yut' || linked || (data.seats[0].id == request.auth.uid && hasNoOtherHumanSeat(data.seats)))
         && (data.game != 'eggboom' || linked || (data.seats[0].id == request.auth.uid && hasNoOtherHumanSeat(data.seats)))
+        && (data.game != 'blindauction' || linked || (data.seats[0].id == request.auth.uid && hasNoOtherHumanSeat(data.seats)))
         && get(user).data.get('activeMatchId', null) == null
         && getAfter(user).data.activeMatchId == matchId
         && (data.game == 'eggboom' ? isInitialEgg(data)
+          : data.game == 'blindauction' ? isInitialBlindAuction(data)
           : data.game == 'yut' ? isInitialYut(data) : isValidGameState(data.game, data.gameState));
     }
 
@@ -728,8 +832,13 @@ service cloud.firestore {
                 && changed.hasOnly(['gameState', 'revision', 'updatedAt']) && changed.hasAll(['gameState', 'revision'])
                 && after.revision == before.revision + 1 && isValidEggState(after.gameState))
               ||
+              (before.game == 'blindauction' && before.ownerId == request.auth.uid && before.gameState.phase != 'summary'
+                && (before.cancelProposal == null || before.cancelProposal.status != 'pending')
+                && changed.hasOnly(['gameState', 'revision', 'updatedAt']) && changed.hasAll(['gameState', 'revision'])
+                && after.revision == before.revision + 1 && isValidBlindAuctionState(after.gameState, before.seats.size()))
+              ||
               (
-                !(before.game in ['yut','eggboom']) && changed.hasOnly(['gameState', 'revision', 'updatedAt'])
+                !(before.game in ['yut','eggboom','blindauction']) && changed.hasOnly(['gameState', 'revision', 'updatedAt'])
                 && isNonNegInt(after.revision, 1000000) && after.revision >= before.revision
                 && (before.game == 'yacht' || before.gameState.phase != 'summary' || before.ownerId == request.auth.uid)
                 && isValidGameState(before.game, after.gameState)
@@ -748,7 +857,7 @@ service cloud.firestore {
                 && isNonNegInt(after.revision, 1000000) && after.revision >= before.revision
                 && isNonNegInt(after.cancelAttempts, 1000000) && after.cancelAttempts == before.cancelAttempts
                 && (!changed.hasAny(['gameState']) || isValidGameState(before.game, after.gameState))
-                && (!(before.game in ['yut','eggboom']) || (after.status != 'finished' || before.gameState.phase == 'summary'))
+                && (!(before.game in ['yut','eggboom','blindauction']) || (after.status != 'finished' || before.gameState.phase == 'summary'))
                 && (!changed.hasAny(['cancelProposal']) || isValidCancelProposal(after.cancelProposal, before))
                 && (!changed.hasAny(['forfeitedBy']) || (after.status == 'forfeited' && after.forfeitedBy == request.auth.uid))
                 && (after.status != 'forfeited' || before.ownerId == request.auth.uid || (after.keys().hasAny(['forfeitedBy']) && after.forfeitedBy == request.auth.uid))
@@ -768,7 +877,7 @@ service cloud.firestore {
       let data = request.resource.data;
       return data is map
         && data.keys().hasAll(['roomId', 'code', 'title', 'game', 'maxPlayers', 'status', 'hostId', 'botSpeed', 'allowSpectators', 'isPrivate', 'passwordHash', 'seats', 'participantIds', 'spectators', 'spectatorIds', 'activeMatchId', 'isPublic', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['roomId', 'code', 'title', 'game', 'maxPlayers', 'status', 'hostId', 'botSpeed', 'allowSpectators', 'isPrivate', 'passwordHash', 'seats', 'participantIds', 'spectators', 'spectatorIds', 'activeMatchId', 'isPublic', 'createdAt', 'updatedAt', 'lastSeen', 'yutTeam'])
+        && data.keys().hasOnly(['roomId', 'code', 'title', 'game', 'maxPlayers', 'status', 'hostId', 'botSpeed', 'allowSpectators', 'isPrivate', 'passwordHash', 'seats', 'participantIds', 'spectators', 'spectatorIds', 'activeMatchId', 'isPublic', 'createdAt', 'updatedAt', 'lastSeen', 'yutTeam', 'startingDice', 'useActionCards'])
         && (!data.keys().hasAny(['lastSeen']) ||
           (data.lastSeen is map && data.lastSeen.size() == 1 && data.lastSeen[request.auth.uid] == request.time))
         && data.roomId == roomId
@@ -778,7 +887,10 @@ service cloud.firestore {
         && data.maxPlayers is int && data.maxPlayers >= 1 && data.maxPlayers <= 6
         && (data.game != 'yut' || (data.maxPlayers >= 2 && data.maxPlayers <= 4))
         && (data.game != 'eggboom' || data.maxPlayers == 4)
+        && (data.game != 'blindauction' || (data.maxPlayers >= 2 && data.maxPlayers <= 5))
         && (!data.keys().hasAny(['yutTeam']) || (data.game == 'yut' && data.yutTeam == true && data.maxPlayers == 4))
+        && (!data.keys().hasAny(['startingDice']) || (data.game == 'blindauction' && data.startingDice in [4, 5]))
+        && (!data.keys().hasAny(['useActionCards']) || (data.game == 'blindauction' && data.useActionCards is bool))
         && data.status == 'waiting'
         && isValidId(data.hostId) && data.hostId == request.auth.uid
         && isValidBotSpeed(data.botSpeed)
@@ -1119,6 +1231,11 @@ service cloud.firestore {
         || (result.game == 'eggboom' && (state.wonSide == 0
           ? result.seats[0].id == userId || result.seats[2].id == userId
           : state.wonSide == 1 && (result.seats[1].id == userId || result.seats[3].id == userId)))
+        || (result.game == 'blindauction'
+          && result.get('participantIds', []).size() >= 2
+          && state.winnerIndex is int
+          && state.winnerIndex >= 0 && state.winnerIndex < result.seats.size()
+          && result.seats[state.winnerIndex].id == userId)
       );
     }
 
@@ -1226,6 +1343,40 @@ service cloud.firestore {
         allow create: if isVerifiedUser() && isEggTurnRequest(matchId, playerId);
         allow update: if isVerifiedUser() && resource.data.revision < incoming().revision && isEggTurnRequest(matchId, playerId);
         allow delete: if isVerifiedUser() && eggMatch().game == 'eggboom' && eggMatch().ownerId == request.auth.uid;
+      }
+
+      match /blindauctionHands/{playerId} {
+        function blindMatch() { return get(/databases/$(database)/documents/matches/$(matchId)).data; }
+        function canWriteBlindHand() {
+          let before = blindMatch();
+          let after = getAfter(/databases/$(database)/documents/matches/$(matchId)).data;
+          let hand = incoming();
+          return before.game == 'blindauction' && before.ownerId == request.auth.uid && before.status == 'playing'
+            && isBlindAuctionSeat(before, playerId) && after.revision == before.revision + 1
+            && hand.keys().hasAll(['round', 'dice', 'tools', 'peekedInfo', 'revision'])
+            && hand.keys().hasOnly(['round', 'dice', 'tools', 'peekedInfo', 'revision'])
+            && hand.dice is list && hand.dice.size() <= 5
+            && hand.tools is list && hand.tools.size() <= 2
+            && (hand.peekedInfo == null || (hand.peekedInfo is map
+              && hand.peekedInfo.keys().hasAll(['targetIndex', 'dieValue', 'round'])
+              && hand.peekedInfo.keys().hasOnly(['targetIndex', 'dieValue', 'round'])
+              && isNonNegInt(hand.peekedInfo.targetIndex, before.seats.size() - 1)
+              && hand.peekedInfo.dieValue in [1, 2, 3, 4, 5, 6]
+              && hand.peekedInfo.round == after.gameState.round))
+            && hand.revision == after.revision && hand.round == after.gameState.round;
+        }
+        allow get: if isVerifiedUser() && blindMatch().game == 'blindauction'
+          && (blindMatch().ownerId == request.auth.uid || (request.auth.uid == playerId && isBlindAuctionSeat(blindMatch(), playerId)));
+        allow create, update: if isVerifiedUser() && canWriteBlindHand();
+      }
+
+      match /blindauctionRequests/{playerId} {
+        function blindMatch() { return get(/databases/$(database)/documents/matches/$(matchId)).data; }
+        allow get: if isVerifiedUser() && blindMatch().game == 'blindauction'
+          && (blindMatch().ownerId == request.auth.uid || (request.auth.uid == playerId && isBlindAuctionSeat(blindMatch(), playerId)));
+        allow create: if isVerifiedUser() && isBlindAuctionTurnRequest(matchId, playerId);
+        allow update: if isVerifiedUser() && resource.data.revision < incoming().revision && isBlindAuctionTurnRequest(matchId, playerId);
+        allow delete: if isVerifiedUser() && blindMatch().game == 'blindauction' && blindMatch().ownerId == request.auth.uid;
       }
     }
 

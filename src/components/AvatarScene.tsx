@@ -38,76 +38,13 @@ const HAT_WIDTH: Record<AvatarSeason, number> = {
 };
 
 const HAT_BOTTOM_Y: Record<AvatarId, Record<AvatarSeason, number>> = {
-  cat: { spring: 60, summer: 61, autumn: 60, winter: 60 },
-  dog: { spring: 58, summer: 59, autumn: 58, winter: 59 },
-  rabbit: { spring: 64, summer: 64, autumn: 63, winter: 65 },
-  bear: { spring: 56, summer: 56, autumn: 56, winter: 57 },
-  penguin: { spring: 58, summer: 58, autumn: 58, winter: 59 },
-  fox: { spring: 58, summer: 58, autumn: 58, winter: 58 },
+  cat: { spring: 64, summer: 65, autumn: 64, winter: 65 },
+  dog: { spring: 63, summer: 64, autumn: 63, winter: 64 },
+  rabbit: { spring: 68, summer: 69, autumn: 68, winter: 69 },
+  bear: { spring: 63, summer: 64, autumn: 63, winter: 64 },
+  penguin: { spring: 64, summer: 65, autumn: 64, winter: 65 },
+  fox: { spring: 65, summer: 66, autumn: 65, winter: 66 },
 };
-
-// Native-resolution upper-ear cutouts let upright ears emerge behind the hat crown
-// while keeping hat decorations clean and dog's floppy ears hanging under the brim.
-const EAR_CONFIG: Partial<Record<AvatarId, { poly: ReadonlyArray<readonly [number, number]>; eraseMaxY: number }>> = {
-  cat: { poly: [[29, 36], [40, 38], [49, 44], [47, 52], [38, 59], [30, 58]], eraseMaxY: 57 },
-  rabbit: { poly: [[27, 25], [49, 25], [54, 35], [54, 52], [48, 55], [42, 54], [38, 48], [27, 48]], eraseMaxY: 53 },
-  bear: { poly: [[25, 34], [40, 33], [48, 37], [46, 46], [40, 55], [34, 56], [25, 55]], eraseMaxY: 54 },
-  fox: { poly: [[29, 24], [41, 29], [51, 42], [49, 53], [40, 58], [32, 58]], eraseMaxY: 57 },
-};
-
-const EAR_SHIFT: Partial<Record<AvatarId, Record<AvatarSeason, readonly [number, number]>>> = {
-  cat: { spring: [0, -9], summer: [-2, -13], autumn: [-1, -9], winter: [0, -17] },
-  rabbit: { spring: [2, -5], summer: [1, -9], autumn: [1, -6], winter: [2, -14] },
-  bear: { spring: [0, -6], summer: [-3, -10], autumn: [-1, -6], winter: [0, -14] },
-  fox: { spring: [0, -7], summer: [-1, -10], autumn: [0, -7], winter: [1, -14] },
-};
-
-function traceEarPolygon(
-  ctx: CanvasRenderingContext2D,
-  outline: ReadonlyArray<readonly [number, number]>,
-  mirror: boolean,
-  maxY?: number
-) {
-  outline.forEach(([x, y], index) => {
-    const px = mirror ? SCENE_W - x : x;
-    const py = maxY === undefined ? y : Math.min(y, maxY);
-    if (index === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  });
-  ctx.closePath();
-}
-
-function clipExcludeUpperEars(ctx: CanvasRenderingContext2D, avatar: AvatarId, maxEraseY: number) {
-  const cfg = EAR_CONFIG[avatar];
-  if (!cfg) return;
-  ctx.beginPath();
-  ctx.rect(0, 0, SCENE_W, SCENE_H);
-  traceEarPolygon(ctx, cfg.poly, false, maxEraseY);
-  traceEarPolygon(ctx, cfg.poly, true, maxEraseY);
-  ctx.clip('evenodd');
-}
-
-function drawPerchedEars(
-  ctx: CanvasRenderingContext2D,
-  base: HTMLImageElement,
-  avatar: AvatarId,
-  season: AvatarSeason
-) {
-  const cfg = EAR_CONFIG[avatar];
-  const shift = EAR_SHIFT[avatar]?.[season];
-  if (!cfg || !shift) return;
-  const [edOut, edY] = shift;
-
-  for (const mirror of [false, true]) {
-    ctx.save();
-    ctx.translate(mirror ? edOut : -edOut, edY);
-    ctx.beginPath();
-    traceEarPolygon(ctx, cfg.poly, mirror);
-    ctx.clip();
-    ctx.drawImage(base, 0, 0);
-    ctx.restore();
-  }
-}
 
 const PROP_LAYOUT: Record<AvatarSeason, { w: number; h: number; x: number; y: number; glow?: string }> = {
   spring: { w: 36, h: 26, x: 75, y: 102 },
@@ -430,21 +367,11 @@ function drawScene(
   ctx.fillStyle = style.background ? 'rgba(24, 42, 68, 0.28)' : 'rgba(42, 74, 112, 0.2)';
   fillPixelEllipse(ctx, 60, 150, 22, 3);
 
-  // 3. Base character sprite (120x160 1:1), excluding upper ears when a hat shifts them up
+  // 3. Base character sprite (120x160 1:1) with original ear positions unchanged
   const sp = SPECIES_LAYOUT[avatar] ?? SPECIES_LAYOUT.cat;
   const baseImg = getSprite(`${ASSET_BASE}/bases/${avatar}.png${ASSET_VER}`);
-  const earCfg = style.hat ? EAR_CONFIG[avatar] : undefined;
-  const activeHatEraseMaxY =
-    style.hat && earCfg ? Math.min(earCfg.eraseMaxY, HAT_BOTTOM_Y[avatar][style.hat] - 1) : null;
   if (baseImg) {
-    if (activeHatEraseMaxY !== null) {
-      ctx.save();
-      clipExcludeUpperEars(ctx, avatar, activeHatEraseMaxY);
-      ctx.drawImage(baseImg, 0, 0);
-      ctx.restore();
-    } else {
-      ctx.drawImage(baseImg, 0, 0);
-    }
+    ctx.drawImage(baseImg, 0, 0);
   }
 
   // 4. Outfit overlay + optional clipped head pass so chin sits above collar/hood
@@ -457,21 +384,13 @@ function drawScene(
       ctx.drawImage(outfitImg, ox, oy);
       if (o.headOver && baseImg) {
         const clipH = sp.neckY + 1;
-        if (activeHatEraseMaxY !== null) {
-          ctx.save();
-          clipExcludeUpperEars(ctx, avatar, activeHatEraseMaxY);
-          ctx.drawImage(baseImg, 0, 0, SCENE_W, clipH, 0, 0, SCENE_W, clipH);
-          ctx.restore();
-        } else {
-          ctx.drawImage(baseImg, 0, 0, SCENE_W, clipH, 0, 0, SCENE_W, clipH);
-        }
+        ctx.drawImage(baseImg, 0, 0, SCENE_W, clipH, 0, 0, SCENE_W, clipH);
       }
     }
   }
 
-  // 5. Shifted upright ears behind hat crown + cleaned front-facing hat sprite on top
+  // 5. Front-facing hat sprite drawn directly over the original ears
   if (style.hat) {
-    if (baseImg) drawPerchedEars(ctx, baseImg, avatar, style.hat);
     const hatImg = getSprite(`${ASSET_BASE}/hats/${style.hat}.png${ASSET_VER}`);
     if (hatImg) {
       const hx = Math.round(60 - HAT_WIDTH[style.hat] / 2);

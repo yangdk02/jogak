@@ -1,6 +1,7 @@
 import { Timestamp } from 'firebase/firestore';
 import { createYutState, yutFinishedCount, yutSide, type YutState } from '../engines/yut';
 import { eggRankName, eggSide, initialEggState, type EggState } from '../engines/eggBoom';
+import { aliveBlindSeats, initialBlindState, type BlindState } from '../engines/blindauction';
 import { DaifugoPile, dealDaifugo, getDaifugoClasses } from '../engines/daifugo';
 import { dealDoudizhu, DoudizhuPile } from '../engines/doudizhu';
 import {
@@ -57,6 +58,8 @@ export interface StoredSpectator {
 
 export interface RoomDoc {
   yutTeam?: boolean;
+  startingDice?: 4 | 5;
+  useActionCards?: boolean;
   roomId: string;
   code: string;
   title: string;
@@ -134,6 +137,8 @@ export interface DoudizhuSeries {
 
 export interface MatchStartOptions {
   yutTeam?: boolean;
+  startingDice?: 4 | 5;
+  useActionCards?: boolean;
   roundNumber?: number;
   prevClasses?: Record<string, string>;
   gameId?: number;
@@ -253,7 +258,8 @@ export type SerializedGameState =
   | SerializedYachtState
   | SerializedOneCardState
   | YutState
-  | EggState;
+  | EggState
+  | BlindState;
 
 export interface MatchDoc {
   botSpeed?: BotSpeed;
@@ -681,6 +687,12 @@ export function createInitialGameState(
   }
   if (game === 'yut') return createYutState(seatCount, options?.yutTeam);
   if (game === 'eggboom') return initialEggState();
+  if (game === 'blindauction') {
+    return initialBlindState(seatCount, {
+      startingDice: options?.startingDice === 5 ? 5 : 4,
+      useActionCards: options?.useActionCards !== false,
+    });
+  }
 
   return sanitizeYachtState({
     gameId: options?.gameId ?? 1,
@@ -700,6 +712,10 @@ export function describeMatchProgress(match: MatchDoc): string {
   if (match.game === 'eggboom') {
     const state = match.gameState as EggState;
     return `${state.round}판 · ${eggRankName(state.level)}급 · 2:2 팀전`;
+  }
+  if (match.game === 'blindauction') {
+    const state = match.gameState as BlindState;
+    return `${state.round}라운드 · 생존 ${aliveBlindSeats(state).length}명`;
   }
   if (match.game === 'yut') {
     const state = match.gameState as YutState;
@@ -768,6 +784,35 @@ export function computeParticipantOutcome(
       detail: `${state.round}판 · ${eggRankName(state.levels[side] ?? 2)}급`,
       toastMsg: won ? '에그 붐 승리!' : '에그 붐이 끝났습니다.',
       sound: won ? 'win' : 'lose', earnsAvatarWin: won && !forfeited,
+    };
+  }
+  if (match.game === 'blindauction') {
+    const state = match.gameState as BlindState;
+    const forfeited = match.status === 'forfeited';
+    const quitterId = match.forfeitedBy ?? match.ownerId;
+    const quitterName = match.seats.find((s) => s.id === quitterId)?.nickname ?? '상대';
+    const won = myIdx >= 0 && (forfeited ? quitterId !== uid : state.winnerIndex === myIdx);
+    const myCalls = myIdx >= 0 ? (state.callSuccesses?.[myIdx] ?? 0) : 0;
+    const myBluffs = myIdx >= 0 ? (state.bluffSurvivals?.[myIdx] ?? 0) : 0;
+    const prev = prevStats.blindauction ?? { games: 0, wins: 0, successfulCalls: 0, bluffSurvivals: 0 };
+    return {
+      nextStats: {
+        ...prevStats,
+        blindauction: {
+          games: prev.games + 1,
+          wins: prev.wins + Number(won),
+          successfulCalls: prev.successfulCalls + myCalls,
+          bluffSurvivals: prev.bluffSurvivals + myBluffs,
+        },
+      },
+      result: forfeited && quitterId === uid ? 'forfeit' : won ? 'win' : 'lose',
+      summary: won ? (forfeited ? '기권승' : '최후 생존 승리') : (forfeited && quitterId === uid ? '기권 패배' : '탈락'),
+      detail: forfeited
+        ? `${quitterName}님 기권 · ${state.round}라운드`
+        : `${state.round}라운드 · 감정 적발 ${myCalls}회 · 블러프 ${myBluffs}회`,
+      toastMsg: won ? '블라인드 옥션 최종 우승!' : forfeited && quitterId === uid ? '경기를 기권했습니다.' : '블라인드 옥션이 끝났습니다.',
+      sound: won ? 'win' : 'lose',
+      earnsAvatarWin: won && !forfeited && isMultiplayerMatch(match),
     };
   }
   if (match.game === 'yut') {

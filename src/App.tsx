@@ -13,6 +13,10 @@ import { EggBoomGame } from './components/games/EggBoomGame';
 import type { EggAction, EggState } from './engines/eggBoom';
 import { useEggHost } from './hooks/useEggHost';
 import { applyEggAction, queueEggAction } from './services/eggBoomService';
+import { BlindAuctionGame } from './components/games/BlindAuctionGame';
+import type { BlindAction, BlindState } from './engines/blindauction';
+import { useBlindAuctionHost } from './hooks/useBlindAuctionHost';
+import { applyBlindAction, queueBlindAction } from './services/blindauctionService';
 import type { YutAction, YutState } from './engines/yut';
 import { submitYutAction } from './services/yutService';
 import { prepareChatText } from './utils/chatFilter';
@@ -815,6 +819,19 @@ export default function App() {
     }
   }, [showMatchActionError, showToast]);
   useEggHost(isOwnerControlling ? activeMatch : null, tabIdRef.current, showEggError);
+  const showBlindError = useCallback((error: unknown, step?: string) => {
+    console.error('Blind Auction error:', step ?? 'unknown', error);
+    const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '';
+    const msg = error instanceof Error ? error.message.slice(0, 80) : String(error ?? '').slice(0, 80);
+    const tag = [step, code].filter(Boolean).join(':');
+    const detail = tag ? ` [${tag}]${msg ? ` ${msg}` : ''}` : msg ? ` (${msg})` : '';
+    if (error instanceof MatchControlLostError || isQuotaError(error)) {
+      showMatchActionError(error, '블라인드 옥션 경기 상태를 저장하지 못했습니다.');
+    } else {
+      showToast(`블라인드 옥션 경기 상태를 저장하지 못했습니다.${detail}`, 5500);
+    }
+  }, [showMatchActionError, showToast]);
+  useBlindAuctionHost(isOwnerControlling ? activeMatch : null, tabIdRef.current, showBlindError);
 
   const handleTakeControl = useCallback(async () => {
     if (!activeMatch || !uid || activeMatch.ownerId !== uid || activeMatch.status !== 'playing') return;
@@ -1632,6 +1649,8 @@ export default function App() {
       fillBots: boolean;
       botSpeed: BotSpeed;
       yutTeam?: boolean;
+      startingDice?: 4 | 5;
+      useActionCards?: boolean;
     }) => {
       if (!uid) return;
       if (activeMatchId) {
@@ -1957,7 +1976,7 @@ export default function App() {
 
   // Stat Recording Callbacks
   const handleCardFinish = useCallback(
-    (finalState: SerializedDaifugoState | SerializedDoudizhuState | SerializedOneCardState | YutState | EggState) => {
+    (finalState: SerializedDaifugoState | SerializedDoudizhuState | SerializedOneCardState | YutState | EggState | BlindState) => {
       const current = activeMatchRef.current;
       if (!uid || !current) return;
       const finished: MatchDoc = {
@@ -2007,6 +2026,20 @@ export default function App() {
   useEffect(() => {
     if (isOwnerControlling && activeMatch?.game === 'eggboom' && activeMatch.status === 'playing' && activeMatch.gameState.phase === 'summary') {
       handleCardFinish(activeMatch.gameState as EggState);
+    }
+  }, [activeMatch, handleCardFinish, isOwnerControlling]);
+
+  const handleBlindAction = useCallback(async (action: BlindAction, revision: number) => {
+    const match = activeMatchRef.current;
+    if (!uid || !match || match.game !== 'blindauction' || match.status !== 'playing' || match.revision !== revision) return false;
+    return match.ownerId === uid
+      ? applyBlindAction(match.matchId, uid, tabIdRef.current, revision, action)
+      : queueBlindAction(match.matchId, uid, revision, action);
+  }, [uid]);
+
+  useEffect(() => {
+    if (isOwnerControlling && activeMatch?.game === 'blindauction' && activeMatch.status === 'playing' && activeMatch.gameState.phase === 'summary') {
+      handleCardFinish(activeMatch.gameState as BlindState);
     }
   }, [activeMatch, handleCardFinish, isOwnerControlling]);
 
@@ -2345,6 +2378,12 @@ export default function App() {
     } else if (current.game === 'eggboom') {
       deriveStats = (prev) => ({ ...prev, eggboom: { games: (prev.eggboom?.games ?? 0) + 1, wins: prev.eggboom?.wins ?? 0 } });
       detail = '2:2 팀전 기권';
+    } else if (current.game === 'blindauction') {
+      deriveStats = (prev) => {
+        const ba = prev.blindauction ?? { games: 0, wins: 0, successfulCalls: 0, bluffSurvivals: 0 };
+        return { ...prev, blindauction: { ...ba, games: ba.games + 1 } };
+      };
+      detail = `${current.seats.length}인 경기 기권`;
     } else if (current.game === 'yut') {
       deriveStats = (prev) => ({ ...prev, yut: { games: (prev.yut?.games ?? 0) + 1, wins: prev.yut?.wins ?? 0 } });
       detail = `${current.seats.length}인 경기 기권`;
@@ -3107,6 +3146,12 @@ export default function App() {
                           seats={renderedPersistedSeats} host={renderedPersistedMatch.ownerId === uid} theme={settings.theme}
                           paused={gamePaused || !canManageMatch} onAction={canManageMatch ? handleEggAction : undefined}
                           onBackToWaiting={handleBackToWaiting} />
+                      ) : renderedPersistedMatch.game === 'blindauction' ? (
+                        <BlindAuctionGame key={renderedPersistedMatch.matchId} matchId={renderedPersistedMatch.matchId}
+                          state={renderedPersistedMatch.gameState as BlindState} revision={renderedPersistedMatch.revision}
+                          seats={renderedPersistedSeats} host={renderedPersistedMatch.ownerId === uid} theme={settings.theme}
+                          paused={gamePaused || !canManageMatch} onAction={canManageMatch ? handleBlindAction : undefined}
+                          onBackToWaiting={handleBackToWaiting} />
                       ) : renderedPersistedMatch.game === 'yut' ? (
                         <YutGame key={renderedPersistedMatch.matchId}
                           state={renderedPersistedMatch.gameState as YutState} revision={renderedPersistedMatch.revision}
@@ -3221,6 +3266,10 @@ export default function App() {
                         ) : spectatedMatch.game === 'eggboom' ? (
                           <EggBoomGame key={spectatedMatch.matchId} matchId={spectatedMatch.matchId}
                             state={spectatedMatch.gameState as EggState} revision={spectatedMatch.revision}
+                            seats={hydrateSeats(spectatedMatch.seats, '')} theme={settings.theme} onBackToWaiting={handleBackToWaiting} />
+                        ) : spectatedMatch.game === 'blindauction' ? (
+                          <BlindAuctionGame key={spectatedMatch.matchId} matchId={spectatedMatch.matchId}
+                            state={spectatedMatch.gameState as BlindState} revision={spectatedMatch.revision}
                             seats={hydrateSeats(spectatedMatch.seats, '')} theme={settings.theme} onBackToWaiting={handleBackToWaiting} />
                         ) : spectatedMatch.game === 'yut' ? (
                           <YutGame key={spectatedMatch.matchId} state={spectatedMatch.gameState as YutState}

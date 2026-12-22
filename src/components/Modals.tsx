@@ -128,6 +128,8 @@ export function CreateRoomModal({
     fillBots: boolean;
     botSpeed: BotSpeed;
     yutTeam?: boolean;
+    startingDice?: 4 | 5;
+    useActionCards?: boolean;
   }) => void;
 }) {
   const [game, setGame] = useState<GameType>(initialGame);
@@ -138,11 +140,15 @@ export function CreateRoomModal({
   const [fillBots, setFillBots] = useState(false);
   const [botSpeed, setBotSpeed] = useState<BotSpeed>('normal');
   const [yutTeam, setYutTeam] = useState(false);
+  const [startingDice, setStartingDice] = useState<4 | 5>(4);
+  const [useActionCards, setUseActionCards] = useState(true);
 
   const handleGameChange = (next: GameType) => {
     sound.play('click');
     setGame(next);
     setYutTeam(false);
+    setStartingDice(4);
+    setUseActionCards(true);
     setMaxPlayers(GAME_META[next].defaultPlayers);
     setTitle(`${defaultNickname}의 ${GAME_META[next].name} 방`);
   };
@@ -165,6 +171,7 @@ export function CreateRoomModal({
       fillBots,
       botSpeed,
       ...(game === 'yut' && yutTeam ? { yutTeam: true } : {}),
+      ...(game === 'blindauction' ? { startingDice, useActionCards } : {}),
     });
   };
 
@@ -180,11 +187,19 @@ export function CreateRoomModal({
                   key={g}
                   type="button"
                   onClick={() => handleGameChange(g)}
-                  className={`h-10 text-xs font-bold whitespace-nowrap ${
+                  className={`h-10 text-xs font-bold whitespace-nowrap overflow-hidden px-1 flex items-center justify-center ${
                     game === g ? 'px-btn-primary' : 'px-btn'
                   }`}
                 >
-                  {GAME_META[g].name}
+                  <span
+                    className={
+                      g === 'blindauction'
+                        ? 'inline-block origin-center scale-x-[0.82] tracking-tighter'
+                        : undefined
+                    }
+                  >
+                    {GAME_META[g].name}
+                  </span>
                 </button>
               ))}
             </div>
@@ -214,6 +229,34 @@ export function CreateRoomModal({
               <option value="solo">개인전</option>
               <option value="team">2:2 팀전</option>
             </select>
+          </div>
+        )}
+        {game === 'blindauction' && (
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="room-blind-dice" className="mb-1.5 block font-bold text-[#204264]">시작 주사위</label>
+              <select
+                id="room-blind-dice"
+                className="px-input px-select h-9 w-full"
+                value={startingDice}
+                onChange={(e) => setStartingDice(e.target.value === '5' ? 5 : 4)}
+              >
+                <option value={4}>4개 (빠른 진행)</option>
+                <option value={5}>5개 (정석)</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="room-blind-tools" className="mb-1.5 block font-bold text-[#204264]">감정 도구</label>
+              <select
+                id="room-blind-tools"
+                className="px-input px-select h-9 w-full"
+                value={useActionCards ? 'on' : 'off'}
+                onChange={(e) => setUseActionCards(e.target.value === 'on')}
+              >
+                <option value="on">사용 (2장 지급)</option>
+                <option value="off">미사용</option>
+              </select>
+            </div>
           </div>
         )}
         <div className="grid grid-cols-2 gap-3">
@@ -397,6 +440,15 @@ function StatsSummaryGrid({ stats }: { stats: PlayerStats }) {
       <div className="px-panel p-3 space-y-1">
         <p className="font-bold text-[#173758] border-b border-[#D1E5F8] pb-1">에그 붐</p>
         <p>승리 <strong>{stats.eggboom?.wins ?? 0}회</strong> / {stats.eggboom?.games ?? 0}경기</p>
+      </div>
+      <div className="px-panel p-3 space-y-1">
+        <p className="font-bold text-[#173758] border-b border-[#D1E5F8] pb-1 inline-flex items-center gap-1.5 w-full">
+          <MonaEmoji symbol="🎲" className="text-[12px]" />
+          블라인드 옥션
+        </p>
+        <p>우승: <strong>{stats.blindauction?.wins ?? 0}회</strong> / {stats.blindauction?.games ?? 0}판</p>
+        <p>감정 적발: <strong>{stats.blindauction?.successfulCalls ?? 0}회</strong></p>
+        <p>블러프 방어: <strong>{stats.blindauction?.bluffSurvivals ?? 0}회</strong></p>
       </div>
     </div>
   );
@@ -872,7 +924,7 @@ export function RulesModal({ game, onClose }: { game: GameType; onClose: () => v
     <PixelModal title={`${meta.name} 규칙 안내`} onClose={onClose}>
       <div className="space-y-3 text-xs text-[#1D3E60]">
         <div className="flex items-center gap-2 text-[#4B6E91]">
-          <PixelIcon name={game === 'yacht' ? 'dice' : game === 'doudizhu' ? 'swords' : game === 'onecard' ? 'onecard' : 'cards'} className="w-4 h-4" />
+          <PixelIcon name={game === 'yacht' || game === 'blindauction' ? 'dice' : game === 'doudizhu' ? 'swords' : game === 'onecard' ? 'onecard' : 'cards'} className="w-4 h-4" />
           <span>{meta.genre} · {meta.playersLabel}</span>
         </div>
         <ol className="space-y-2.5 list-decimal pl-5 leading-relaxed">
@@ -898,7 +950,7 @@ function getForfeitPenaltyText(match: MatchDoc): string {
   if (match.game === 'doudizhu') {
     return '즉시 패배로 기록되며 현재 배수에 따라 실력 점수가 줄어듭니다.';
   }
-  if (match.game === 'onecard' || match.game === 'eggboom') {
+  if (match.game === 'onecard' || match.game === 'eggboom' || match.game === 'blindauction') {
     return '즉시 패배로 기록됩니다.';
   }
   if (match.seats.length === 1) {
