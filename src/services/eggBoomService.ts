@@ -76,7 +76,12 @@ export function applyEggAction(id: string, ownerId: string, controllerId: string
       const previous = hands[index];
       if (next.state.round === previous.round && hand.offer === previous.offer
           && hand.cards.length === previous.cards.length && hand.cards.every((card, cardIndex) => card === previous.cards[cardIndex])) return;
-      tx.set(refs[index], { ...hand, revision: revision + 1, round: next.state.round });
+      tx.set(refs[index], {
+        cards: hand.cards,
+        offer: hand.offer ?? null,
+        revision: revision + 1,
+        round: next.state.round,
+      });
     });
     return true;
   });

@@ -53,10 +53,10 @@ export function HandRankingsPanel({
               : '3 < 4 < 5 < 6 < 7 < 8 < 9 < 10 < J < Q < K < A < 2 < 조커'}
           </p>
           <ul className="grid sm:grid-cols-2 gap-x-4 gap-y-1 text-[#2A4D70]">
-            <li><strong>한 장 · 같은 숫자 두 장·세 장</strong> 가운데 패와 같은 장수로 냅니다.</li>
+            <li><strong>싱글 · 페어 · 트리플:</strong> 가운데 패와 같은 장수로 더 높게 냅니다.</li>
             <li><strong>조커:</strong> 단독 최강 또는 다른 숫자와 묶어 사용</li>
-            <li><strong>혁명 (4장):</strong> 같은 숫자 4장 → 서열 즉시 반전 (조커 유지)</li>
-            <li><strong>8끊기</strong> 8이 포함된 패를 내면 가운데 패를 치우고 다시 냅니다.</li>
+            <li><strong>포카드 (혁명):</strong> 같은 숫자 4장 → 서열 즉시 반전 (조커 유지)</li>
+            <li><strong>8끊기:</strong> 8이 포함된 패를 내면 가운데 패를 치우고 다시 냅니다.</li>
           </ul>
         </div>
       )}
@@ -68,15 +68,15 @@ export function HandRankingsPanel({
             3 &lt; 4 &lt; 5 &lt; 6 &lt; 7 &lt; 8 &lt; 9 &lt; 10 &lt; J &lt; Q &lt; K &lt; A &lt; 2 &lt; 흑백 조커 &lt; 색깔 조커
           </p>
           <ul className="grid sm:grid-cols-3 gap-x-3 gap-y-1 text-[#2A4D70]">
-            <li><strong>한 장</strong></li>
-            <li><strong>같은 숫자 두 장</strong></li>
-            <li><strong>같은 숫자 세 장</strong></li>
-            <li><strong>트리플+1</strong> 같은 숫자 세 장에 아무 카드 한 장을 붙입니다.</li>
-            <li><strong>세 장 + 두 장</strong> 예를 들어 7 세 장과 9 두 장입니다.</li>
-            <li><strong>연속패</strong> 이어지는 숫자 다섯 장 이상입니다 (3~A).</li>
-            <li><strong>연속 짝패</strong> 이어지는 숫자의 짝이 세 묶음 이상입니다 (3~A).</li>
-            <li><strong className="text-[#B91C1C]">폭탄</strong> 같은 숫자 네 장입니다 (배수 ×2).</li>
-            <li><strong className="text-[#B91C1C]">로켓 폭탄</strong> 흑백 조커와 색깔 조커 한 장씩입니다 (배수 ×2).</li>
+            <li><strong>싱글:</strong> 카드 1장</li>
+            <li><strong>페어:</strong> 같은 숫자 2장</li>
+            <li><strong>트리플:</strong> 같은 숫자 3장</li>
+            <li><strong>트리플+1:</strong> 트리플 + 아무 카드 1장</li>
+            <li><strong>풀하우스:</strong> 트리플 + 페어 (예: 777+99)</li>
+            <li><strong>스트레이트:</strong> 연속 숫자 5장 이상 (3~A)</li>
+            <li><strong>연페어:</strong> 연속 페어 3쌍 이상 (3~A)</li>
+            <li><strong className="text-[#B91C1C]">폭탄:</strong> 같은 숫자 4장 (배수 ×2)</li>
+            <li><strong className="text-[#B91C1C]">로켓 폭탄:</strong> 흑백·색깔 조커 2장 (배수 ×2)</li>
           </ul>
         </div>
       )}

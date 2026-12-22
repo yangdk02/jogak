@@ -632,7 +632,7 @@ export function DoudizhuGame({
             </div>
           ) : (
             <div className="border-2 border-dashed border-white/35 px-6 py-4 text-center text-white/85 text-xs">
-              먼저 낼 차례입니다. 한 장이나 같은 숫자 두 장 이상, 연속패 등을 낼 수 있어요.
+              먼저 낼 차례입니다. 싱글, 페어, 트리플, 스트레이트 등을 낼 수 있어요.
             </div>
           )}
 

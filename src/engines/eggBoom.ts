@@ -35,8 +35,8 @@ export const eggSide = (seat: number) => seat % 2;
 const partner = (seat: number) => (seat + 2) % 4;
 
 export const eggPlayName: Record<Kind, string> = {
-  single: '한 장', pair: '두 장', triple: '세 장', threeTwo: '세 장 + 두 장', straight: '연속패',
-  pairs: '연속 짝 세 묶음', triples: '연속 세 장 두 묶음', bomb: '폭탄', flush: '같은 무늬 연속패', jokers: '조커 네 장 폭탄',
+  single: '싱글', pair: '페어', triple: '트리플', threeTwo: '풀하우스', straight: '스트레이트',
+  pairs: '연페어', triples: '연속 트리플', bomb: '폭탄', flush: '스트레이트 플러시', jokers: '조커 폭탄',
 };
 
 interface Pattern { play: EggPlay; groups: [number, number][]; suit?: Suit }

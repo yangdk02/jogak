@@ -1,43 +1,84 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { applyEggAction, watchEggRequest } from '../services/eggBoomService';
 import { BOT_DELAY_MS } from '../types/game';
 import type { MatchDoc } from '../types/match';
 import type { EggState } from '../engines/eggBoom';
 
-export function useEggHost(match: MatchDoc | null, controllerId: string, onError: (error: unknown) => void) {
+export type EggHostStep = 'deal' | 'bot' | 'request' | 'watch-request';
+
+export function useEggHost(
+  match: MatchDoc | null,
+  controllerId: string,
+  onError: (error: unknown, step?: EggHostStep) => void
+) {
+  const inFlightKeyRef = useRef<string | null>(null);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+
+  const isEgg = Boolean(match && match.game === 'eggboom' && match.status === 'playing');
+  const cancelPending = match?.cancelProposal?.status === 'pending';
+  const matchId = isEgg ? match!.matchId : '';
+  const ownerId = isEgg ? match!.ownerId : '';
+  const revision = isEgg ? match!.revision : -1;
+  const botSpeed = isEgg ? (match!.botSpeed ?? 'normal') : 'normal';
+  const state = isEgg ? (match!.gameState as EggState) : null;
+  const phase = state?.phase ?? '';
+  const turnIndex = state?.turnIndex ?? -1;
+  const seat = isEgg && turnIndex >= 0 ? match!.seats[turnIndex] : undefined;
+  const turnSeatId = seat?.id ?? '';
+  const turnSeatIsBot = Boolean(seat?.isBot);
+
   useEffect(() => {
-    if (!match || match.game !== 'eggboom' || match.status !== 'playing' || match.cancelProposal?.status === 'pending') return;
-    const state = match.gameState as EggState;
-    if (state.phase === 'summary' || state.phase === 'roundEnd') return;
+    if (!isEgg || cancelPending || !matchId || !ownerId || revision < 0) return;
+    if (phase === 'summary' || phase === 'roundEnd') return;
     let timer: number | undefined;
     let stopRequest: (() => void) | undefined;
     let disposed = false;
-    let processing = false;
+    let retries = 0;
+
     const run = (mode: { type: 'deal' } | 'bot' | 'request') => {
-      if (disposed || processing) return;
+      if (disposed) return;
+      const step: EggHostStep = typeof mode === 'string' ? mode : 'deal';
+      const key = `${matchId}:${revision}:${step}`;
+      if (inFlightKeyRef.current === key) return;
       window.clearTimeout(timer);
-      processing = true;
-      void applyEggAction(match.matchId, match.ownerId, controllerId, match.revision, mode).catch((error) => {
-        if (disposed) return;
-        const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : '';
-        if (code === 'unavailable' || code === 'deadline-exceeded' || code === 'aborted') {
-          timer = window.setTimeout(() => run(mode), 2000);
-        } else onError(error);
-      }).finally(() => { processing = false; });
+      inFlightKeyRef.current = key;
+      void applyEggAction(matchId, ownerId, controllerId, revision, mode)
+        .catch((error) => {
+          if (disposed) return;
+          const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '';
+          if ((code === 'unavailable' || code === 'deadline-exceeded' || code === 'aborted') && retries < 3) {
+            retries += 1;
+            timer = window.setTimeout(() => run(mode), 1500);
+          } else {
+            onErrorRef.current(error, step);
+          }
+        })
+        .finally(() => {
+          if (inFlightKeyRef.current === key) inFlightKeyRef.current = null;
+        });
     };
-    const seat = match.seats[state.turnIndex];
-    if (state.phase === 'dealing' || seat?.isBot) {
-      timer = window.setTimeout(() => run(state.phase === 'dealing' ? { type: 'deal' } : 'bot'),
-        state.phase === 'dealing' ? 0 : BOT_DELAY_MS[match.botSpeed ?? 'normal']);
-    } else if (seat && seat.id !== match.ownerId) {
-      stopRequest = watchEggRequest(match.matchId, seat.id, (request) => {
-        if (request?.revision === match.revision) run('request');
-      }, onError);
+
+    if (phase === 'dealing' || turnSeatIsBot) {
+      timer = window.setTimeout(
+        () => run(phase === 'dealing' ? { type: 'deal' } : 'bot'),
+        phase === 'dealing' ? 0 : BOT_DELAY_MS[botSpeed]
+      );
+    } else if (turnSeatId && turnSeatId !== ownerId) {
+      stopRequest = watchEggRequest(
+        matchId,
+        turnSeatId,
+        (request) => {
+          if (request?.revision === revision) run('request');
+        },
+        (error) => onErrorRef.current(error, 'watch-request')
+      );
     }
+
     return () => {
       disposed = true;
       window.clearTimeout(timer);
       stopRequest?.();
     };
-  }, [match, controllerId, onError]);
+  }, [isEgg, cancelPending, matchId, ownerId, controllerId, revision, phase, turnIndex, turnSeatId, turnSeatIsBot, botSpeed]);
 }

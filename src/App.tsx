@@ -802,9 +802,18 @@ export default function App() {
       isMatchParticipant(activeMatch, uid) &&
       (!isMatchOwner || activeMatch.controllerId === tabIdRef.current)
   );
-  const showEggError = useCallback((error: unknown) => {
-    showMatchActionError(error, '에그 붐 경기 상태를 저장하지 못했습니다.');
-  }, [showMatchActionError]);
+  const showEggError = useCallback((error: unknown, step?: string) => {
+    console.error('Egg Boom error:', step ?? 'unknown', error);
+    const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '';
+    const msg = error instanceof Error ? error.message.slice(0, 80) : String(error ?? '').slice(0, 80);
+    const tag = [step, code].filter(Boolean).join(':');
+    const detail = tag ? ` [${tag}]${msg ? ` ${msg}` : ''}` : msg ? ` (${msg})` : '';
+    if (error instanceof MatchControlLostError || isQuotaError(error)) {
+      showMatchActionError(error, '에그 붐 경기 상태를 저장하지 못했습니다.');
+    } else {
+      showToast(`에그 붐 경기 상태를 저장하지 못했습니다.${detail}`, 5500);
+    }
+  }, [showMatchActionError, showToast]);
   useEggHost(isOwnerControlling ? activeMatch : null, tabIdRef.current, showEggError);
 
   const handleTakeControl = useCallback(async () => {

@@ -1,6 +1,4 @@
 import { AvatarId, GameType } from '../types/game';
-import { CardGameBanner } from './CardBanners';
-import { PixelYutBanner } from './games/YutArtwork';
 
 export function PixelLogo({ className = 'w-7 h-7' }: { className?: string }) {
   return <img src="/jogak-icon.png" className={`${className} [image-rendering:pixelated]`} alt="" />;
@@ -389,9 +387,313 @@ export function YachtBanner({ className = 'w-full h-36' }: { className?: string 
   );
 }
 
+export function OneCardBanner({ className = 'w-full h-36' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 180 104" shapeRendering="crispEdges" className={className} aria-hidden="true">
+      {/* Unified sky background */}
+      <rect width="180" height="104" fill="#A6D1F6" />
+      <rect y="0" width="180" height="24" fill="#94C5F1" />
+      <rect y="78" width="180" height="26" fill="#77A9D7" />
+      <rect y="78" width="180" height="2" fill="#46729D" />
+      {/* Sparkles */}
+      <rect x="20" y="18" width="2" height="8" fill="#FEF08A" />
+      <rect x="17" y="21" width="8" height="2" fill="#FEF08A" />
+      <rect x="156" y="52" width="2" height="8" fill="#FFFFFF" />
+      <rect x="153" y="55" width="8" height="2" fill="#FFFFFF" />
+      <rect x="64" y="14" width="2" height="6" fill="#FFFFFF" />
+      <rect x="62" y="16" width="6" height="2" fill="#FFFFFF" />
+      {/* Stacked draw deck (left) */}
+      <rect x="26" y="26" width="32" height="44" fill="#294D73" />
+      <rect x="28" y="28" width="28" height="40" fill="#DBEAFE" />
+      <rect x="30" y="30" width="24" height="36" fill="#2563EB" />
+      <rect x="32" y="32" width="32" height="44" fill="#294D73" />
+      <rect x="34" y="34" width="28" height="40" fill="#FFFFFF" />
+      <rect x="36" y="36" width="24" height="36" fill="#3B82F6" />
+      <rect x="44" y="48" width="8" height="2" fill="#DBEAFE" />
+      <rect x="42" y="50" width="12" height="6" fill="#DBEAFE" />
+      <rect x="44" y="56" width="8" height="2" fill="#DBEAFE" />
+      <rect x="46" y="46" width="4" height="14" fill="#DBEAFE" />
+      {/* Hero One Card (center, gold-rimmed red 7) */}
+      <rect x="74" y="18" width="38" height="54" fill="#294D73" />
+      <rect x="76" y="20" width="34" height="50" fill="#FBBF24" />
+      <rect x="80" y="24" width="26" height="42" fill="#FFFFFF" />
+      <rect x="83" y="27" width="4" height="4" fill="#DC2626" />
+      <rect x="99" y="59" width="4" height="4" fill="#DC2626" />
+      {/* Pixel 7 */}
+      <rect x="85" y="35" width="16" height="4" fill="#DC2626" />
+      <rect x="97" y="39" width="4" height="5" fill="#DC2626" />
+      <rect x="95" y="44" width="4" height="5" fill="#DC2626" />
+      <rect x="93" y="49" width="4" height="5" fill="#DC2626" />
+      <rect x="91" y="54" width="4" height="6" fill="#DC2626" />
+      <rect x="85" y="35" width="12" height="2" fill="#FCA5A5" />
+      {/* "1!" speech bubble (right) */}
+      <rect x="118" y="20" width="38" height="28" fill="#23476C" />
+      <rect x="120" y="22" width="34" height="24" fill="#FEF08A" />
+      <rect x="122" y="46" width="10" height="4" fill="#23476C" />
+      <rect x="124" y="46" width="6" height="2" fill="#FEF08A" />
+      <rect x="122" y="50" width="6" height="4" fill="#23476C" />
+      <rect x="124" y="48" width="2" height="2" fill="#FEF08A" />
+      {/* Pixel 1 */}
+      <rect x="128" y="28" width="4" height="2" fill="#DC2626" />
+      <rect x="130" y="26" width="4" height="14" fill="#DC2626" />
+      <rect x="127" y="38" width="10" height="3" fill="#DC2626" />
+      {/* Pixel ! */}
+      <rect x="142" y="26" width="4" height="10" fill="#DC2626" />
+      <rect x="142" y="38" width="4" height="3" fill="#DC2626" />
+      {/* 4 Suit badges on shelf */}
+      {/* Spade */}
+      <rect x="47" y="84" width="14" height="14" fill="#23476C" />
+      <rect x="49" y="86" width="10" height="10" fill="#FFFFFF" />
+      <rect x="53" y="87" width="2" height="2" fill="#1E293B" />
+      <rect x="51" y="89" width="6" height="3" fill="#1E293B" />
+      <rect x="53" y="92" width="2" height="2" fill="#1E293B" />
+      <rect x="52" y="94" width="4" height="1" fill="#1E293B" />
+      {/* Heart */}
+      <rect x="71" y="84" width="14" height="14" fill="#23476C" />
+      <rect x="73" y="86" width="10" height="10" fill="#FFFFFF" />
+      <rect x="74" y="88" width="3" height="2" fill="#DC2626" />
+      <rect x="79" y="88" width="3" height="2" fill="#DC2626" />
+      <rect x="74" y="90" width="8" height="2" fill="#DC2626" />
+      <rect x="75" y="92" width="6" height="1" fill="#DC2626" />
+      <rect x="77" y="93" width="2" height="2" fill="#DC2626" />
+      {/* Diamond */}
+      <rect x="95" y="84" width="14" height="14" fill="#23476C" />
+      <rect x="97" y="86" width="10" height="10" fill="#FFFFFF" />
+      <rect x="101" y="87" width="2" height="2" fill="#DC2626" />
+      <rect x="99" y="89" width="6" height="3" fill="#DC2626" />
+      <rect x="101" y="92" width="2" height="2" fill="#DC2626" />
+      {/* Club */}
+      <rect x="119" y="84" width="14" height="14" fill="#23476C" />
+      <rect x="121" y="86" width="10" height="10" fill="#FFFFFF" />
+      <rect x="124" y="87" width="4" height="3" fill="#1E293B" />
+      <rect x="122" y="89" width="8" height="3" fill="#1E293B" />
+      <rect x="125" y="92" width="2" height="2" fill="#1E293B" />
+      <rect x="124" y="94" width="4" height="1" fill="#1E293B" />
+    </svg>
+  );
+}
+
+export function EggBoomBanner({ className = 'w-full h-36' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 180 104" shapeRendering="crispEdges" className={className} aria-hidden="true">
+      {/* Unified sky background */}
+      <rect width="180" height="104" fill="#A6D1F6" />
+      <rect y="0" width="180" height="24" fill="#94C5F1" />
+      <rect y="78" width="180" height="26" fill="#77A9D7" />
+      <rect y="78" width="180" height="2" fill="#46729D" />
+      {/* Left trump card (Heart A) */}
+      <rect x="18" y="24" width="32" height="46" fill="#294D73" />
+      <rect x="20" y="26" width="28" height="42" fill="#FFFFFF" />
+      <rect x="23" y="29" width="4" height="4" fill="#DC2626" />
+      <rect x="41" y="61" width="4" height="4" fill="#DC2626" />
+      <rect x="27" y="40" width="5" height="4" fill="#DC2626" />
+      <rect x="36" y="40" width="5" height="4" fill="#DC2626" />
+      <rect x="26" y="44" width="16" height="4" fill="#DC2626" />
+      <rect x="28" y="48" width="12" height="3" fill="#DC2626" />
+      <rect x="30" y="51" width="8" height="3" fill="#DC2626" />
+      <rect x="32" y="54" width="4" height="2" fill="#DC2626" />
+      {/* Right trump card (Gold-trimmed Spade A) */}
+      <rect x="130" y="24" width="32" height="46" fill="#294D73" />
+      <rect x="132" y="26" width="28" height="42" fill="#FDE68A" />
+      <rect x="135" y="29" width="22" height="36" fill="#FFFFFF" />
+      <rect x="138" y="32" width="4" height="4" fill="#1E293B" />
+      <rect x="150" y="58" width="4" height="4" fill="#1E293B" />
+      <rect x="144" y="40" width="4" height="2" fill="#1E293B" />
+      <rect x="142" y="42" width="8" height="3" fill="#1E293B" />
+      <rect x="139" y="45" width="14" height="5" fill="#1E293B" />
+      <rect x="144" y="50" width="4" height="4" fill="#1E293B" />
+      <rect x="142" y="54" width="8" height="2" fill="#1E293B" />
+      {/* Bold pixel boom starburst (outer red -> mid orange -> inner yellow) */}
+      {/* Outer red star spikes */}
+      <rect x="86" y="6" width="8" height="10" fill="#DC2626" />
+      <rect x="86" y="68" width="8" height="8" fill="#DC2626" />
+      <rect x="52" y="38" width="10" height="8" fill="#DC2626" />
+      <rect x="118" y="38" width="10" height="8" fill="#DC2626" />
+      {/* Diagonal corner spikes */}
+      <rect x="58" y="14" width="8" height="8" fill="#DC2626" />
+      <rect x="64" y="18" width="8" height="8" fill="#DC2626" />
+      <rect x="114" y="14" width="8" height="8" fill="#DC2626" />
+      <rect x="108" y="18" width="8" height="8" fill="#DC2626" />
+      <rect x="58" y="60" width="8" height="8" fill="#DC2626" />
+      <rect x="64" y="56" width="8" height="8" fill="#DC2626" />
+      <rect x="114" y="60" width="8" height="8" fill="#DC2626" />
+      <rect x="108" y="56" width="8" height="8" fill="#DC2626" />
+      {/* Outer red body */}
+      <rect x="68" y="16" width="44" height="52" fill="#DC2626" />
+      <rect x="60" y="24" width="60" height="36" fill="#DC2626" />
+      {/* Mid orange burst */}
+      <rect x="86" y="12" width="8" height="60" fill="#F97316" />
+      <rect x="58" y="38" width="64" height="8" fill="#F97316" />
+      <rect x="64" y="20" width="12" height="10" fill="#F97316" />
+      <rect x="104" y="20" width="12" height="10" fill="#F97316" />
+      <rect x="64" y="54" width="12" height="10" fill="#F97316" />
+      <rect x="104" y="54" width="12" height="10" fill="#F97316" />
+      <rect x="70" y="20" width="40" height="44" fill="#F97316" />
+      <rect x="64" y="28" width="52" height="28" fill="#F97316" />
+      {/* Inner yellow flash */}
+      <rect x="88" y="16" width="4" height="52" fill="#FEF08A" />
+      <rect x="64" y="40" width="52" height="4" fill="#FEF08A" />
+      <rect x="72" y="26" width="36" height="32" fill="#FEF08A" />
+      <rect x="68" y="32" width="44" height="20" fill="#FEF08A" />
+      {/* Flying sparks / pops */}
+      <rect x="52" y="8" width="4" height="4" fill="#FEF08A" />
+      <rect x="124" y="8" width="4" height="4" fill="#FEF08A" />
+      <rect x="74" y="4" width="4" height="4" fill="#F97316" />
+      <rect x="102" y="4" width="4" height="4" fill="#F97316" />
+      <rect x="52" y="68" width="4" height="4" fill="#FBBF24" />
+      <rect x="124" y="68" width="4" height="4" fill="#FBBF24" />
+      <rect x="46" y="28" width="4" height="4" fill="#FFFFFF" />
+      <rect x="130" y="28" width="4" height="4" fill="#FFFFFF" />
+      <rect x="10" y="12" width="2" height="6" fill="#FEF08A" />
+      <rect x="8" y="14" width="6" height="2" fill="#FEF08A" />
+      <rect x="168" y="12" width="2" height="6" fill="#FEF08A" />
+      <rect x="166" y="14" width="6" height="2" fill="#FEF08A" />
+      {/* Smaller intact egg centered in boom burst (28x34) */}
+      {/* Outline */}
+      <rect x="86" y="26" width="8" height="2" fill="#78350F" />
+      <rect x="82" y="28" width="16" height="2" fill="#78350F" />
+      <rect x="80" y="30" width="20" height="4" fill="#78350F" />
+      <rect x="78" y="34" width="24" height="6" fill="#78350F" />
+      <rect x="76" y="40" width="28" height="10" fill="#78350F" />
+      <rect x="78" y="50" width="24" height="4" fill="#78350F" />
+      <rect x="80" y="54" width="20" height="2" fill="#78350F" />
+      <rect x="82" y="56" width="16" height="2" fill="#78350F" />
+      <rect x="86" y="58" width="8" height="2" fill="#78350F" />
+      {/* Clean cream shell fill */}
+      <rect x="86" y="28" width="8" height="2" fill="#FFFDF5" />
+      <rect x="82" y="30" width="16" height="4" fill="#FFFDF5" />
+      <rect x="80" y="34" width="20" height="6" fill="#FFFDF5" />
+      <rect x="78" y="40" width="24" height="10" fill="#FFFDF5" />
+      <rect x="80" y="50" width="20" height="4" fill="#FEF3C7" />
+      <rect x="82" y="54" width="16" height="2" fill="#FDE68A" />
+      <rect x="86" y="56" width="8" height="2" fill="#FDE68A" />
+      {/* Subtle shell shading on right & bottom */}
+      <rect x="94" y="34" width="6" height="6" fill="#FEF3C7" />
+      <rect x="96" y="40" width="6" height="10" fill="#FEF3C7" />
+      <rect x="98" y="40" width="4" height="10" fill="#FDE68A" />
+      <rect x="94" y="50" width="6" height="4" fill="#FDE68A" />
+      {/* Glossy highlight */}
+      <rect x="82" y="34" width="4" height="4" fill="#FFFFFF" />
+      <rect x="80" y="38" width="2" height="4" fill="#FFFFFF" />
+      {/* 2 vs 2 team silhouettes on shelf */}
+      <rect x="54" y="84" width="10" height="10" fill="#FBBF24" />
+      <rect x="52" y="94" width="14" height="6" fill="#FBBF24" />
+      <rect x="70" y="84" width="10" height="10" fill="#FBBF24" />
+      <rect x="68" y="94" width="14" height="6" fill="#FBBF24" />
+      <rect x="88" y="88" width="4" height="4" fill="#FFFFFF" />
+      <rect x="98" y="84" width="10" height="10" fill="#DBEAFE" />
+      <rect x="96" y="94" width="14" height="6" fill="#DBEAFE" />
+      <rect x="114" y="84" width="10" height="10" fill="#DBEAFE" />
+      <rect x="112" y="94" width="14" height="6" fill="#DBEAFE" />
+    </svg>
+  );
+}
+
+export function YutBanner({ className = 'w-full h-36' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 180 104" shapeRendering="crispEdges" className={className} aria-hidden="true">
+      {/* Unified sky background */}
+      <rect width="180" height="104" fill="#A6D1F6" />
+      <rect y="0" width="180" height="24" fill="#94C5F1" />
+      <rect y="78" width="180" height="26" fill="#77A9D7" />
+      <rect y="78" width="180" height="2" fill="#46729D" />
+      {/* Sparkles */}
+      <rect x="16" y="18" width="2" height="8" fill="#FEF08A" />
+      <rect x="13" y="21" width="8" height="2" fill="#FEF08A" />
+      <rect x="160" y="16" width="2" height="8" fill="#FFFFFF" />
+      <rect x="157" y="19" width="8" height="2" fill="#FFFFFF" />
+      {/* Simple square Yut board (left) */}
+      <rect x="26" y="16" width="58" height="58" fill="#294D73" />
+      <rect x="28" y="18" width="54" height="54" fill="#D9A760" />
+      <rect x="30" y="20" width="50" height="50" fill="#FDE68A" />
+      {/* Outer square track */}
+      <rect x="36" y="26" width="38" height="2" fill="#92400E" />
+      <rect x="36" y="62" width="38" height="2" fill="#92400E" />
+      <rect x="36" y="26" width="2" height="38" fill="#92400E" />
+      <rect x="72" y="26" width="2" height="38" fill="#92400E" />
+      {/* Stepped X-diagonal shortcuts */}
+      {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((i) => (
+        <g key={i}>
+          <rect x={36 + i * 3} y={26 + i * 3} width="2" height="2" fill="#92400E" />
+          <rect x={72 - i * 3} y={26 + i * 3} width="2" height="2" fill="#92400E" />
+        </g>
+      ))}
+      {/* Major corner & center nodes */}
+      <rect x="34" y="24" width="6" height="6" fill="#78350F" />
+      <rect x="35" y="25" width="4" height="4" fill="#FFFFFF" />
+      <rect x="70" y="24" width="6" height="6" fill="#78350F" />
+      <rect x="71" y="25" width="4" height="4" fill="#FFFFFF" />
+      <rect x="34" y="60" width="6" height="6" fill="#78350F" />
+      <rect x="35" y="61" width="4" height="4" fill="#FFFFFF" />
+      <rect x="70" y="60" width="6" height="6" fill="#78350F" />
+      <rect x="71" y="61" width="4" height="4" fill="#FFFFFF" />
+      <rect x="52" y="42" width="6" height="6" fill="#78350F" />
+      <rect x="53" y="43" width="4" height="4" fill="#FFFFFF" />
+      {/* Small edge nodes */}
+      {[46, 55, 64].map((p) => (
+        <g key={p}>
+          <rect x={p - 2} y="25" width="4" height="4" fill="#78350F" />
+          <rect x={p - 1} y="26" width="2" height="2" fill="#FFFFFF" />
+          <rect x={p - 2} y="61" width="4" height="4" fill="#78350F" />
+          <rect x={p - 1} y="62" width="2" height="2" fill="#FFFFFF" />
+          <rect x="35" y={p - 12} width="4" height="4" fill="#78350F" />
+          <rect x="36" y={p - 11} width="2" height="2" fill="#FFFFFF" />
+          <rect x="71" y={p - 12} width="4" height="4" fill="#78350F" />
+          <rect x="72" y={p - 11} width="2" height="2" fill="#FFFFFF" />
+        </g>
+      ))}
+      {/* Red & blue pieces on board */}
+      <rect x="50" y="40" width="10" height="10" fill="#7F1D1D" />
+      <rect x="51" y="41" width="8" height="8" fill="#DC2626" />
+      <rect x="52" y="42" width="3" height="3" fill="#FCA5A5" />
+      <rect x="68" y="40" width="10" height="10" fill="#1E3A8A" />
+      <rect x="69" y="41" width="8" height="8" fill="#2563EB" />
+      <rect x="70" y="42" width="3" height="3" fill="#93C5FD" />
+      {/* 4 Yut sticks (right) */}
+      {/* Stick 1: flat with red X (뒷도) */}
+      <rect x="98" y="20" width="12" height="52" fill="#294D73" />
+      <rect x="100" y="22" width="8" height="48" fill="#FDE68A" />
+      <rect x="100" y="22" width="3" height="48" fill="#FEF9C3" />
+      <rect x="102" y="43" width="2" height="2" fill="#DC2626" />
+      <rect x="106" y="43" width="2" height="2" fill="#DC2626" />
+      <rect x="104" y="45" width="2" height="2" fill="#DC2626" />
+      <rect x="102" y="47" width="2" height="2" fill="#DC2626" />
+      <rect x="106" y="47" width="2" height="2" fill="#DC2626" />
+      {/* Stick 2: bark back */}
+      <rect x="114" y="24" width="12" height="52" fill="#294D73" />
+      <rect x="116" y="26" width="8" height="48" fill="#B45309" />
+      <rect x="116" y="26" width="3" height="48" fill="#D97706" />
+      <rect x="119" y="34" width="2" height="6" fill="#78350F" />
+      <rect x="119" y="54" width="2" height="6" fill="#78350F" />
+      {/* Stick 3: flat face */}
+      <rect x="130" y="18" width="12" height="52" fill="#294D73" />
+      <rect x="132" y="20" width="8" height="48" fill="#FDE68A" />
+      <rect x="132" y="20" width="3" height="48" fill="#FEF9C3" />
+      <rect x="135" y="38" width="2" height="8" fill="#D9A760" />
+      {/* Stick 4: flat face */}
+      <rect x="146" y="22" width="12" height="52" fill="#294D73" />
+      <rect x="148" y="24" width="8" height="48" fill="#FDE68A" />
+      <rect x="148" y="24" width="3" height="48" fill="#FEF9C3" />
+      <rect x="151" y="46" width="2" height="8" fill="#D9A760" />
+      {/* 4 racing pieces on shelf */}
+      {[56, 74, 96, 114].map((x, idx) => {
+        const isRed = idx < 2;
+        return (
+          <g key={x}>
+            <rect x={x} y="85" width="12" height="12" fill={isRed ? '#7F1D1D' : '#1E3A8A'} />
+            <rect x={x + 2} y="87" width="8" height="8" fill={isRed ? '#DC2626' : '#2563EB'} />
+            <rect x={x + 3} y="88" width="3" height="3" fill={isRed ? '#FCA5A5' : '#93C5FD'} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
 export function GameBanner({ game, className }: { game: GameType; className?: string }) {
-  if (game === 'eggboom' || game === 'onecard') return <CardGameBanner game={game} className={className} />;
-  if (game === 'yut') return <PixelYutBanner className={className} />;
+  if (game === 'eggboom') return <EggBoomBanner className={className} />;
+  if (game === 'onecard') return <OneCardBanner className={className} />;
+  if (game === 'yut') return <YutBanner className={className} />;
   if (game === 'daifugo') return <DaifugoBanner className={className} />;
   if (game === 'doudizhu') return <DoudizhuBanner className={className} />;
   return <YachtBanner className={className} />;

@@ -112,13 +112,15 @@ export function EggBoomGame({ matchId, state, revision, seats, theme, host = fal
         <button type="button" className="px-btn h-7 px-2" aria-expanded={guide} onClick={() => setGuide(!guide)}>{guide ? '족보 끄기' : '족보 보기'}</button>
       </header>
 
-      {guide && <section aria-label="에그 붐 족보" className="bg-[#e9f4ff] p-2 text-[#18395b]">
-        <ul className="grid gap-1 sm:grid-cols-2">
-          <li>한 장 · 같은 숫자 두 장 · 같은 숫자 세 장</li>
-          <li>세 장 + 두 장 · 연속패 다섯 장</li>
-          <li>연속 짝 세 묶음 · 연속 세 장 두 묶음</li>
-          <li>♥{eggRankName(state.level)} 주패로 조커 이외의 카드를 대신할 수 있습니다.</li>
-          <li className="sm:col-span-2">4장 폭탄 &lt; 5장 폭탄 &lt; 같은 무늬 연속패 &lt; 6~10장 폭탄 &lt; 조커 네 장 폭탄</li>
+      {guide && <section aria-label="에그 붐 족보" className="bg-[#e9f4ff] p-2.5 text-[#18395b] leading-relaxed">
+        <ul className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
+          <li><strong>싱글 · 페어 · 트리플:</strong> 같은 숫자 1장 · 2장 · 3장</li>
+          <li><strong>풀하우스:</strong> 트리플(3장) + 페어(2장)</li>
+          <li><strong>스트레이트:</strong> 연속 숫자 5장 (무늬 무관)</li>
+          <li><strong>연페어:</strong> 연속 페어 3쌍 (예: 33·44·55)</li>
+          <li><strong>연속 트리플:</strong> 연속 트리플 2쌍 (예: 333·444)</li>
+          <li><strong>주패 (♥{eggRankName(state.level)}):</strong> 조커 제외 모든 카드로 대체 가능</li>
+          <li className="sm:col-span-2"><strong>폭탄 서열:</strong> 4장 폭탄 &lt; 5장 폭탄 &lt; 스트레이트 플러시(같은 무늬 5연속) &lt; 6~10장 폭탄 &lt; 조커 폭탄(4장)</li>
         </ul>
       </section>}
 
@@ -174,7 +176,7 @@ export function EggBoomGame({ matchId, state, revision, seats, theme, host = fal
             disabled={!canAct || selection.length !== 1 || !exchangeChoices.includes(selection[0])}
             onClick={() => void send({ type: exchange, cards: selection })}>{phaseLabel[exchange]}</button>}
           <button type="button" className="px-btn h-8 px-2" aria-pressed={grouped} onClick={() => setGrouped(!grouped)}>{grouped ? '숫자순' : '족보별 묶기'}</button>
-          {selectedPlay && <span className="font-bold text-[#ffdf6f]">{eggPlayName[selectedPlay.kind]}</span>}
+          {selectedPlay && <span className="font-bold text-[#ffdf6f]">{eggPlayName[selectedPlay.kind]}{selectedPlay.kind === 'bomb' ? ` ${selection.length}장` : ''}</span>}
           {awaitingHost && <span role="status">방장 판정을 기다리는 중…</span>}
           {error && <span role="alert" className="bg-[#fff0dc] px-1 text-[#7e261b]">{error}</span>}
         </div>
